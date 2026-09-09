@@ -1,3 +1,10 @@
+import "dotenv/config";
+import dotenv from "dotenv";
+import path from "node:path";
+
+dotenv.config({ path: path.resolve(process.cwd(), ".env"), override: true });
+dotenv.config({ path: path.resolve(process.cwd(), ".env.local"), override: true });
+
 import "@shopify/shopify-app-react-router/adapters/node";
 import {
   ApiVersion,
@@ -7,12 +14,27 @@ import {
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 
+const requiredScopes = [
+  "read_products",
+  "write_products",
+  "read_files",
+  "write_files",
+];
+
+const envScopes = process.env.SCOPES
+  ? process.env.SCOPES.split(",").map((s) => s.trim()).filter(Boolean)
+  : [];
+
+const activeScopes = Array.from(
+  new Set([...requiredScopes, ...envScopes])
+);
+
 const shopify = shopifyApp({
-  apiKey: process.env.SHOPIFY_API_KEY,
-  apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
+  apiKey: process.env.SHOPIFY_API_KEY || "dummy_api_key_for_testing",
+  apiSecretKey: process.env.SHOPIFY_API_SECRET || "dummy_api_secret_for_testing",
   apiVersion: ApiVersion.July26,
-  scopes: process.env.SCOPES?.split(","),
-  appUrl: process.env.SHOPIFY_APP_URL || "",
+  scopes: activeScopes,
+  appUrl: process.env.SHOPIFY_APP_URL || "https://example.com",
   authPathPrefix: "/auth",
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,

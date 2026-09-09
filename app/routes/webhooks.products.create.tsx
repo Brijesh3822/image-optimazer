@@ -1,0 +1,35 @@
+import type { ActionFunctionArgs } from "react-router";
+import { authenticate } from "../shopify.server";
+import { handleProductWebhook } from "../services/productWebhook.server";
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  console.log("[AUTO-OPTIMIZE] Webhook route reached");
+
+  let authContext: any;
+  try {
+    authContext = await authenticate.webhook(request);
+  } catch (authErr: any) {
+    console.error("[AUTO-OPTIMIZE] Webhook authentication failed:", authErr?.message || "Invalid signature");
+    return new Response(null, { status: 401 });
+  }
+
+  const { shop, topic, payload, admin, session } = authContext;
+  console.log("[AUTO-OPTIMIZE] Webhook authenticated");
+  console.log(`Shop: ${shop}`);
+
+  try {
+    await handleProductWebhook({
+      shop,
+      topic,
+      payload,
+      admin,
+      session,
+    });
+  } catch (err: any) {
+    console.error(`[AUTO-OPTIMIZE] Unexpected error processing ${topic} for ${shop}:`, err?.message);
+  }
+
+  // Webhooks must return HTTP 200 quickly to prevent Shopify retry storm
+  return new Response(null, { status: 200 });
+};
+

@@ -1,19 +1,12 @@
-// Prisma schema for Shopify Image Optimizer
-// Database: SQLite for local development
-
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
-
-// ============================================================
-// SHOPIFY SESSION
-// Keep this model for Shopify authentication/session storage.
-// ============================================================
 
 model Session {
   id                  String    @id
@@ -32,132 +25,84 @@ model Session {
   emailVerified       Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  userId              BigInt?
 
   @@index([shop])
 }
 
-// ============================================================
-// SHOP
-// One record for each Shopify store using your app.
-// ============================================================
-
 model Shop {
-  id String @id @default(cuid())
-
-  // Shopify shop information
-  shopifyDomain String  @unique
-  shopifyShopId String? @unique
-  name          String?
-  email         String?
-  currencyCode  String?
-  timezone      String?
-
-  // App status
-  installed     Boolean   @default(true)
-  installedAt   DateTime  @default(now())
-  uninstalledAt DateTime?
-
-  // Relations
-  products         Product[]
+  id               String            @id @default(cuid())
+  shopifyDomain    String            @unique
+  shopifyShopId    String?           @unique
+  name             String?
+  email            String?
+  currencyCode     String?
+  timezone         String?
+  installed        Boolean           @default(true)
+  installedAt      DateTime          @default(now())
+  uninstalledAt    DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
   images           Image[]
   optimizationJobs OptimizationJob[]
+  products         Product[]
   settings         ShopSettings?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
   @@index([shopifyDomain])
 }
 
-// ============================================================
-// PRODUCT
-// Shopify products synchronized with your application.
-// ============================================================
-
 model Product {
-  id String @id @default(cuid())
-
-  shopId String
-  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
-
-  // Shopify product information
+  id               String            @id @default(cuid())
+  shopId           String
   shopifyProductId String
   title            String
   handle           String?
   status           String?
   vendor           String?
   productType      String?
-
-  // Sync information
-  lastSyncedAt DateTime?
-  imageCount   Int       @default(0)
-
-  // Relations
+  lastSyncedAt     DateTime?
+  imageCount       Int               @default(0)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
   images           Image[]
   optimizationJobs OptimizationJob[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  shop             Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@unique([shopId, shopifyProductId])
   @@index([shopId])
   @@index([shopifyProductId])
 }
 
-// ============================================================
-// IMAGE
-// Stores metadata about Shopify product images.
-// Do NOT store the actual image binary in SQLite.
-// ============================================================
-
 model Image {
-  id String @id @default(cuid())
-
-  shopId String
-  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
-
-  productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  // Shopify media/image information
-  shopifyImageId String
-  shopifyMediaId String?
-  originalUrl    String
-
-  // Original image information
-  originalFileName  String?
-  originalFormat    String?
-  originalWidth     Int?
-  originalHeight    Int?
-  originalSizeBytes Int?
-
-  // Optimized image information
+  id                 String            @id @default(cuid())
+  shopId             String
+  productId          String
+  shopifyImageId     String
+  shopifyMediaId     String?
+  originalUrl        String
+  originalFileName   String?
+  originalFormat     String?
+  originalWidth      Int?
+  originalHeight     Int?
+  originalSizeBytes  Int?
   optimizedUrl       String?
   optimizedFileName  String?
   optimizedFormat    String?
   optimizedWidth     Int?
   optimizedHeight    Int?
   optimizedSizeBytes Int?
-
-  // Optimization result
   compressionPercent Float?
   savedBytes         Int?
-
-  // Status
-  status ImageStatus @default(PENDING)
-
-  // Optimization information
-  optimizedAt DateTime?
-  lastError   String?
-
-  // Relations
-  optimizationJobs OptimizationJob[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  status             ImageStatus       @default(PENDING)
+  optimizedAt        DateTime?
+  lastError          String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  product            Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop               Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  optimizationJobs   OptimizationJob[]
 
   @@unique([shopId, shopifyImageId])
   @@index([shopId])
@@ -165,46 +110,27 @@ model Image {
   @@index([status])
 }
 
-// ============================================================
-// OPTIMIZATION JOB
-// Represents an image optimization task.
-// ============================================================
-
 model OptimizationJob {
-  id String @id @default(cuid())
-
-  shopId String
-  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
-
-  productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  imageId String
-  image   Image  @relation(fields: [imageId], references: [id], onDelete: Cascade)
-
-  // Job status
-  status JobStatus @default(PENDING)
-
-  // Optimization settings
-  targetFormat String?
-  quality      Int?
-
-  // Processing information
-  startedAt   DateTime?
-  completedAt DateTime?
-
-  // Results
+  id                 String    @id @default(cuid())
+  shopId             String
+  productId          String
+  imageId            String
+  status             JobStatus @default(PENDING)
+  targetFormat       String?
+  quality            Int?
+  startedAt          DateTime?
+  completedAt        DateTime?
   originalSizeBytes  Int?
   optimizedSizeBytes Int?
   savedBytes         Int?
   compressionPercent Float?
-
-  // Error information
-  errorMessage String?
-  retryCount   Int     @default(0)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  errorMessage       String?
+  retryCount         Int       @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  image              Image     @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  product            Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop               Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@index([shopId])
   @@index([productId])
@@ -212,42 +138,21 @@ model OptimizationJob {
   @@index([status])
 }
 
-// ============================================================
-// SHOP SETTINGS
-// Settings for each Shopify store.
-// ============================================================
-
 model ShopSettings {
-  id String @id @default(cuid())
-
-  shopId String @unique
-  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
-
-  // Automatic optimization
-  autoOptimize Boolean @default(false)
-
-  // Image optimization
-  enableWebP Boolean @default(true)
-  enableAvif Boolean @default(false)
-
-  // Compression
-  compressionQuality Int @default(80)
-
-  // Image resizing
-  enableResize Boolean @default(false)
-  maxWidth     Int?
-  maxHeight    Int?
-
-  // AI feature - prepared for future development
-  enableAiAltText Boolean @default(false)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  shopId             String   @unique
+  autoOptimize       Boolean  @default(false)
+  enableWebP         Boolean  @default(true)
+  enableAvif         Boolean  @default(false)
+  compressionQuality Int      @default(80)
+  enableResize       Boolean  @default(false)
+  maxWidth           Int?
+  maxHeight          Int?
+  enableAiAltText    Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  shop               Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
 }
-
-// ============================================================
-// ENUMS
-// ============================================================
 
 enum ImageStatus {
   PENDING
@@ -262,4 +167,67 @@ enum JobStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+model ImageOptimization {
+  id                String                   @id @default(cuid())
+  shop              String
+  fileId            String
+  originalFileName  String?
+  optimizedFileName String?
+  originalUrl       String
+  optimizedUrl      String?
+  originalSize      Int
+  optimizedSize     Int
+  savedBytes        Int
+  savedPercentage   Float
+  originalFormat    String?
+  optimizedFormat   String?
+  originalWidth     Int?
+  originalHeight    Int?
+  optimizedWidth    Int?
+  optimizedHeight   Int?
+  status            OptimizationRecordStatus @default(COMPLETED)
+  errorMessage      String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  @@unique([shop, fileId])
+  @@index([shop])
+  @@index([fileId])
+}
+
+model OptimizationSettings {
+  id                 String   @id @default(cuid())
+  shop               String   @unique
+  outputFormat       String   @default("webp")
+  compressionQuality Int      @default(80)
+  preserveDimensions Boolean  @default(true)
+  skipLargerFiles    Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([shop])
+}
+
+enum OptimizationRecordStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  RESTORED
+  SKIPPED
+}
+
+model ImageAltTextHistory {
+  id              String   @id @default(cuid())
+  shop            String
+  fileId          String
+  previousAltText String?
+  newAltText      String
+  source          String   @default("MANUAL")
+  createdAt       DateTime @default(now())
+
+  @@index([shop])
+  @@index([fileId])
 }
