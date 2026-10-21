@@ -9,6 +9,23 @@ import { EditAltTextModal } from "./EditAltTextModal";
 import { ImageSeoDetailsModal } from "./ImageSeoDetailsModal";
 import { formatBytes } from "../utils/formatters";
 import { calculateImageSeoScore, type ImageSeoAnalysis } from "../utils/seoAnalyzer";
+import {
+  Search,
+  Zap,
+  CheckCircle2,
+  AlertCircle,
+  Sliders,
+  Check,
+  X,
+  RefreshCw,
+  Sparkles,
+  Layers,
+  Filter,
+  SlidersHorizontal,
+} from "./ui/Icons";
+import { StatusBadge } from "./ui/StatusBadge";
+import { SelectDropdown, type DropdownOption } from "./ui/SelectDropdown";
+import { Button } from "./ui/Button";
 
 export type ShopifyFile = {
   id: string;
@@ -48,6 +65,8 @@ interface ShopifyFilesGridProps {
 }
 
 type SeoFilterType = "ALL" | "MISSING_ALT" | "OPTIMIZED" | "NEEDS_ATTENTION" | "GOOD_SEO";
+type FormatFilterType = "ALL" | "WEBP" | "AVIF" | "PNG" | "JPEG" | "GIF";
+type SortOptionType = "NEWEST" | "OLDEST" | "SIZE_DESC" | "SIZE_ASC" | "SEO_ASC" | "SEO_DESC";
 
 export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
   files: initialFiles,
@@ -79,8 +98,11 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Filter & Search State
-  const [activeSeoFilter, setActiveSeoFilter] = useState<SeoFilterType>("ALL");
+  const [activeStatusFilter, setActiveStatusFilter] = useState<SeoFilterType>("ALL");
+  const [activeFormatFilter, setActiveFormatFilter] = useState<FormatFilterType>("ALL");
+  const [activeSortOption, setActiveSortOption] = useState<SortOptionType>("NEWEST");
   const [searchQuery, setSearchQuery] = useState("");
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   useEffect(() => {
     setFiles(initialFiles || []);
@@ -146,9 +168,26 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
     };
   }, [files, seoAnalysisMap, optimizations]);
 
-  // Filtered & Searched Files
+  const getFileFormat = (file: ShopifyFile, optInfo?: OptimizedFileInfo): string => {
+    if (optInfo?.optimizedFormat) return optInfo.optimizedFormat.toUpperCase();
+    if (optInfo?.originalFormat) return optInfo.originalFormat.toUpperCase();
+    if (file.url) {
+      try {
+        const pathname = new URL(file.url).pathname;
+        const ext = pathname.split(".").pop()?.split("?")[0]?.toUpperCase();
+        if (ext && ext.length <= 5 && !ext.includes("/")) return ext;
+      } catch { }
+    }
+    if (file.name && file.name.includes(".")) {
+      const ext = file.name.split(".").pop()?.toUpperCase();
+      if (ext && ext.length <= 5) return ext;
+    }
+    return "IMAGE";
+  };
+
+  // Filtered, Searched & Sorted Files
   const filteredFiles = useMemo(() => {
-    return files.filter((file) => {
+    let result = files.filter((file) => {
       // 1. Search Query Filter (name, ID, alt text)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -158,24 +197,69 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
         if (!matchesName && !matchesAlt && !matchesId) return false;
       }
 
-      // 2. SEO Filter Tab
+      // 2. Status Filter Tab
       const analysis = seoAnalysisMap[file.id];
       const opt = optimizations[file.id];
-      switch (activeSeoFilter) {
-        case "MISSING_ALT":
-          return !file.alt || file.alt.trim().length === 0;
-        case "OPTIMIZED":
-          return opt?.status === "COMPLETED";
-        case "NEEDS_ATTENTION":
-          return analysis && analysis.score < 70;
-        case "GOOD_SEO":
-          return analysis && analysis.score >= 70;
-        case "ALL":
+      if (activeStatusFilter === "MISSING_ALT" && Boolean(file.alt && file.alt.trim().length > 0)) {
+        return false;
+      }
+      if (activeStatusFilter === "OPTIMIZED" && opt?.status !== "COMPLETED") {
+        return false;
+      }
+      if (activeStatusFilter === "NEEDS_ATTENTION" && (!analysis || analysis.score >= 70)) {
+        return false;
+      }
+      if (activeStatusFilter === "GOOD_SEO" && (!analysis || analysis.score < 70)) {
+        return false;
+      }
+
+      // 3. Format Filter
+      if (activeFormatFilter !== "ALL") {
+        const fmt = getFileFormat(file, opt);
+        if (fmt !== activeFormatFilter) return false;
+      }
+
+      return true;
+    });
+
+    // 4. Sorting
+    result.sort((a, b) => {
+      const optA = optimizations[a.id];
+      const optB = optimizations[b.id];
+      const sizeA = optA?.originalSize || a.fileSize || 0;
+      const sizeB = optB?.originalSize || b.fileSize || 0;
+      const scoreA = seoAnalysisMap[a.id]?.score || 0;
+      const scoreB = seoAnalysisMap[b.id]?.score || 0;
+      const dateA = new Date(a.createdAt || 0).getTime();
+      const dateB = new Date(b.createdAt || 0).getTime();
+
+      switch (activeSortOption) {
+        case "OLDEST":
+          return dateA - dateB;
+        case "SIZE_DESC":
+          return sizeB - sizeA;
+        case "SIZE_ASC":
+          return sizeA - sizeB;
+        case "SEO_ASC":
+          return scoreA - scoreB;
+        case "SEO_DESC":
+          return scoreB - scoreA;
+        case "NEWEST":
         default:
-          return true;
+          return dateB - dateA;
       }
     });
-  }, [files, searchQuery, activeSeoFilter, seoAnalysisMap, optimizations]);
+
+    return result;
+  }, [
+    files,
+    searchQuery,
+    activeStatusFilter,
+    activeFormatFilter,
+    activeSortOption,
+    seoAnalysisMap,
+    optimizations,
+  ]);
 
   const visibleOptimizableFiles = useMemo(
     () => (filteredFiles || []).filter((f) => f.type === "IMAGE" && Boolean(f.url)),
@@ -207,23 +291,6 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
     setSelectedFileIds((prev) =>
       prev.includes(fileId) ? prev.filter((id) => id !== fileId) : [...prev, fileId]
     );
-  };
-
-  const getFileFormat = (file: ShopifyFile, optInfo?: OptimizedFileInfo): string => {
-    if (optInfo?.optimizedFormat) return optInfo.optimizedFormat.toUpperCase();
-    if (optInfo?.originalFormat) return optInfo.originalFormat.toUpperCase();
-    if (file.url) {
-      try {
-        const pathname = new URL(file.url).pathname;
-        const ext = pathname.split(".").pop()?.split("?")[0]?.toUpperCase();
-        if (ext && ext.length <= 5 && !ext.includes("/")) return ext;
-      } catch {}
-    }
-    if (file.name && file.name.includes(".")) {
-      const ext = file.name.split(".").pop()?.toUpperCase();
-      if (ext && ext.length <= 5) return ext;
-    }
-    return "IMAGE";
   };
 
   // Open Optimization Preview Modal
@@ -298,7 +365,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
     }
   };
 
-  // Handle Alt Text Saved from Modal or AI
+  // Handle Alt Text Saved from Modal
   const handleAltTextSaved = (fileId: string, newAlt: string) => {
     setFiles((prev) =>
       prev.map((f) => (f.id === fileId ? { ...f, alt: newAlt } : f))
@@ -315,8 +382,34 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
     return files.filter((f) => selectedFileIds.includes(f.id));
   }, [files, selectedFileIds]);
 
+  const statusDropdownOptions: DropdownOption[] = [
+    { value: "ALL", label: "All Images", badge: String(filterCounts.all) },
+    { value: "MISSING_ALT", label: "Missing Alt Text", badge: String(filterCounts.missingAlt) },
+    { value: "OPTIMIZED", label: "Optimized", badge: String(filterCounts.optimized) },
+    { value: "NEEDS_ATTENTION", label: "Needs Attention", badge: String(filterCounts.needsAttention) },
+    { value: "GOOD_SEO", label: "Good SEO", badge: String(filterCounts.goodSeo) },
+  ];
+
+  const formatDropdownOptions: DropdownOption[] = [
+    { value: "ALL", label: "All Formats" },
+    { value: "WEBP", label: "WEBP" },
+    { value: "AVIF", label: "AVIF" },
+    { value: "PNG", label: "PNG" },
+    { value: "JPEG", label: "JPEG" },
+    { value: "GIF", label: "GIF" },
+  ];
+
+  const sortDropdownOptions: DropdownOption[] = [
+    { value: "NEWEST", label: "Newest First" },
+    { value: "OLDEST", label: "Oldest First" },
+    { value: "SIZE_DESC", label: "Largest File Size" },
+    { value: "SIZE_ASC", label: "Smallest File Size" },
+    { value: "SEO_DESC", label: "Highest SEO Score" },
+    { value: "SEO_ASC", label: "Lowest SEO Score" },
+  ];
+
   return (
-    <div style={{ marginTop: "16px" }}>
+    <div style={{ marginTop: "4px", display: "flex", flexDirection: "column", gap: "16px" }}>
       {/* Toast Success Message */}
       {toastMessage && (
         <div
@@ -324,137 +417,280 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
             position: "fixed",
             bottom: "24px",
             right: "24px",
-            background: "#047857",
+            background: "#0f172a",
             color: "#ffffff",
             padding: "12px 20px",
             borderRadius: "12px",
             fontSize: "13px",
-            fontWeight: 800,
-            boxShadow: "0 10px 25px rgba(0,0,0,0.2)",
+            fontWeight: 700,
+            boxShadow: "0 10px 25px rgba(0,0,0,0.25)",
             zIndex: 10000,
             display: "flex",
             alignItems: "center",
-            gap: "8px",
+            gap: "10px",
+            animation: "fadeIn 0.2s ease-out",
           }}
         >
-          <span>✓</span>
+          <CheckCircle2 size={18} color="#10b981" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* SEO Filters & Search Header */}
+      {/* Modern Filter & Search Toolbar */}
       <div
         style={{
+          background: "#ffffff",
+          border: "1px solid #e2e8f0",
+          borderRadius: "16px",
+          padding: "14px 18px",
+          boxShadow: "0 1px 3px rgba(0,0,0,0.02)",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           flexWrap: "wrap",
           gap: "12px",
-          marginBottom: "16px",
-          background: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: "14px",
-          padding: "12px 16px",
         }}
       >
-        {/* Filter Buttons */}
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-          {[
-            { id: "ALL", label: "All", count: filterCounts.all },
-            { id: "MISSING_ALT", label: "Missing Alt Text", count: filterCounts.missingAlt },
-            { id: "OPTIMIZED", label: "Optimized", count: filterCounts.optimized },
-            { id: "NEEDS_ATTENTION", label: "Needs Attention", count: filterCounts.needsAttention },
-            { id: "GOOD_SEO", label: "Good SEO", count: filterCounts.goodSeo },
-          ].map((tab) => {
-            const isActive = activeSeoFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSeoFilter(tab.id as SeoFilterType)}
-                style={{
-                  background: isActive ? "#0f172a" : "#f1f5f9",
-                  color: isActive ? "#ffffff" : "#475569",
-                  border: "none",
-                  borderRadius: "8px",
-                  padding: "6px 12px",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  transition: "all 0.15s ease",
-                }}
-              >
-                <span>{tab.label}</span>
-                <span
-                  style={{
-                    background: isActive ? "rgba(255,255,255,0.2)" : "#e2e8f0",
-                    color: isActive ? "#ffffff" : "#64748b",
-                    padding: "1px 6px",
-                    borderRadius: "999px",
-                    fontSize: "10px",
-                    fontWeight: 800,
-                  }}
-                >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Real-Time Search Box */}
-        <div style={{ minWidth: "220px", flexGrow: 1, maxWidth: "340px" }}>
+        {/* Left: Search input */}
+        <div
+          style={{
+            position: "relative",
+            minWidth: "220px",
+            flexGrow: 1,
+            maxWidth: "340px",
+          }}
+        >
+          <Search
+            size={15}
+            color="#94a3b8"
+            style={{
+              position: "absolute",
+              left: "12px",
+              top: "50%",
+              transform: "translateY(-50%)",
+              pointerEvents: "none",
+            }}
+          />
           <input
             type="text"
-            placeholder="Search filename, alt text, or ID..."
+            placeholder="Search images, titles, alt text..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
               width: "100%",
-              padding: "7px 12px",
-              borderRadius: "8px",
+              padding: "8px 30px 8px 34px",
+              borderRadius: "10px",
               border: "1px solid #cbd5e1",
-              fontSize: "12px",
+              fontSize: "13px",
               outline: "none",
               boxSizing: "border-box",
+              background: "#f8fafc",
+              color: "#0f172a",
+              transition: "border-color 0.15s ease",
             }}
+            onFocus={(e) => (e.currentTarget.style.borderColor = "#4f46e5")}
+            onBlur={(e) => (e.currentTarget.style.borderColor = "#cbd5e1")}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              style={{
+                position: "absolute",
+                right: "8px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                color: "#94a3b8",
+                padding: "4px",
+                display: "flex",
+                alignItems: "center",
+              }}
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        {/* Right: Modern Dropdowns & Mobile Trigger */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          {/* Status Dropdown */}
+          <div className="hidden sm:block">
+            <SelectDropdown
+              options={statusDropdownOptions}
+              value={activeStatusFilter}
+              onChange={(val) => setActiveStatusFilter(val as SeoFilterType)}
+              size="sm"
+              icon={<Filter size={13} />}
+              minWidth="150px"
+            />
+          </div>
+
+          {/* Format Dropdown */}
+          <div className="hidden md:block">
+            <SelectDropdown
+              options={formatDropdownOptions}
+              value={activeFormatFilter}
+              onChange={(val) => setActiveFormatFilter(val as FormatFilterType)}
+              size="sm"
+              icon={<Layers size={13} />}
+              minWidth="130px"
+            />
+          </div>
+
+          {/* Sort Dropdown */}
+          <div className="hidden lg:block">
+            <SelectDropdown
+              options={sortDropdownOptions}
+              value={activeSortOption}
+              onChange={(val) => setActiveSortOption(val as SortOptionType)}
+              size="sm"
+              minWidth="155px"
+            />
+          </div>
+
+          {/* Mobile Filter Toggle Button */}
+          <div className="block sm:hidden">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<SlidersHorizontal size={14} />}
+              onClick={() => setIsMobileFilterOpen(!isMobileFilterOpen)}
+            >
+              Filters
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Bulk Action Bar */}
+      {/* Mobile Collapsible Filter Drawer/Panel */}
+      {isMobileFilterOpen && (
+        <div
+          className="sm:hidden animate-fade-in"
+          style={{
+            background: "#ffffff",
+            border: "1px solid #e2e8f0",
+            borderRadius: "14px",
+            padding: "14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <SelectDropdown
+            options={statusDropdownOptions}
+            value={activeStatusFilter}
+            onChange={(val) => setActiveStatusFilter(val as SeoFilterType)}
+            size="sm"
+            label="Status Filter"
+          />
+          <SelectDropdown
+            options={formatDropdownOptions}
+            value={activeFormatFilter}
+            onChange={(val) => setActiveFormatFilter(val as FormatFilterType)}
+            size="sm"
+            label="Format Filter"
+          />
+          <SelectDropdown
+            options={sortDropdownOptions}
+            value={activeSortOption}
+            onChange={(val) => setActiveSortOption(val as SortOptionType)}
+            size="sm"
+            label="Sort Order"
+          />
+        </div>
+      )}
+
+      {/* Status Filter Pill Tabs (Quick Access) */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "6px",
+          overflowX: "auto",
+          paddingBottom: "4px",
+        }}
+      >
+        {[
+          { id: "ALL", label: "All Images", count: filterCounts.all },
+          { id: "MISSING_ALT", label: "Missing Alt", count: filterCounts.missingAlt },
+          { id: "OPTIMIZED", label: "Optimized", count: filterCounts.optimized },
+          { id: "NEEDS_ATTENTION", label: "Needs SEO Attention", count: filterCounts.needsAttention },
+          { id: "GOOD_SEO", label: "Good SEO", count: filterCounts.goodSeo },
+        ].map((tab) => {
+          const isActive = activeStatusFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveStatusFilter(tab.id as SeoFilterType)}
+              style={{
+                background: isActive ? "#4f46e5" : "#ffffff",
+                color: isActive ? "#ffffff" : "#475569",
+                border: isActive ? "1px solid #4f46e5" : "1px solid #e2e8f0",
+                borderRadius: "9999px",
+                padding: "5px 12px",
+                fontSize: "12px",
+                fontWeight: isActive ? 700 : 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                whiteSpace: "nowrap",
+                transition: "all 0.15s ease",
+                boxShadow: isActive ? "0 2px 4px rgba(79, 70, 229, 0.2)" : "0 1px 2px rgba(0,0,0,0.02)",
+              }}
+            >
+              <span>{tab.label}</span>
+              <span
+                style={{
+                  background: isActive ? "rgba(255,255,255,0.25)" : "#f1f5f9",
+                  color: isActive ? "#ffffff" : "#64748b",
+                  padding: "1px 6px",
+                  borderRadius: "999px",
+                  fontSize: "10px",
+                  fontWeight: 800,
+                }}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Select All Bar */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           flexWrap: "wrap",
-          gap: "12px",
-          marginBottom: "16px",
+          gap: "10px",
           background: "#ffffff",
           border: "1px solid #e2e8f0",
           borderRadius: "12px",
-          padding: "12px 16px",
-          boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+          padding: "10px 16px",
+          boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <input
               type="checkbox"
               id="selectAllFiles"
               checked={isAllSelected}
               onChange={handleToggleSelectAll}
-              style={{ width: "16px", height: "16px", cursor: "pointer" }}
+              style={{ width: "16px", height: "16px", cursor: "pointer", accentColor: "#4f46e5" }}
             />
             <label
               htmlFor="selectAllFiles"
               style={{ fontSize: "13px", fontWeight: 700, color: "#334155", cursor: "pointer" }}
             >
-              Select All ({visibleOptimizableFiles.length} visible images)
+              Select All ({visibleOptimizableFiles.length} images)
             </label>
           </div>
 
@@ -467,7 +703,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                 color: "#334155",
                 border: "1px solid #cbd5e1",
                 borderRadius: "6px",
-                padding: "4px 10px",
+                padding: "3px 9px",
                 fontSize: "11px",
                 fontWeight: 700,
                 cursor: "pointer",
@@ -484,7 +720,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                 color: selectedFileIds.length === 0 ? "#94a3b8" : "#475569",
                 border: "1px solid #e2e8f0",
                 borderRadius: "6px",
-                padding: "4px 10px",
+                padding: "3px 9px",
                 fontSize: "11px",
                 fontWeight: 700,
                 cursor: selectedFileIds.length === 0 ? "not-allowed" : "pointer",
@@ -499,39 +735,25 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
           <span
             style={{
               fontSize: "13px",
-              fontWeight: 800,
-              color: selectedFileIds.length > 0 ? "#047857" : "#64748b",
+              fontWeight: 700,
+              color: selectedFileIds.length > 0 ? "#4f46e5" : "#64748b",
             }}
           >
             {selectedFileIds.length} selected
           </span>
 
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Sparkles size={14} />}
             disabled={selectedFileIds.length === 0}
             onClick={() => {
               if (selectedFileIds.length === 0) return;
-              console.log("[BULK] Button clicked");
-              console.log(`[BULK] Selected count: ${selectedFileIds.length}`);
               setIsBulkModalOpen(true);
             }}
-            style={{
-              background: selectedFileIds.length > 0 ? "#047857" : "#94a3b8",
-              color: "#ffffff",
-              border: "none",
-              borderRadius: "8px",
-              padding: "8px 16px",
-              fontSize: "12px",
-              fontWeight: 800,
-              cursor: selectedFileIds.length > 0 ? "pointer" : "not-allowed",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              boxShadow: selectedFileIds.length > 0 ? "0 2px 4px rgba(4, 120, 87, 0.2)" : "none",
-            }}
           >
-            <span>⚡</span> Optimize Selected {selectedFileIds.length > 0 ? `(${selectedFileIds.length})` : ""}
-          </button>
+            Optimize Selected {selectedFileIds.length > 0 ? `(${selectedFileIds.length})` : ""}
+          </Button>
         </div>
       </div>
 
@@ -541,18 +763,20 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
           style={{
             background: "#ffffff",
             border: "1px solid #e2e8f0",
-            borderRadius: "14px",
+            borderRadius: "16px",
             padding: "48px 24px",
             textAlign: "center",
             color: "#64748b",
           }}
         >
-          <div style={{ fontSize: "28px", marginBottom: "8px" }}>🔍</div>
+          <div style={{ display: "inline-flex", padding: "12px", borderRadius: "12px", background: "#f1f5f9", marginBottom: "12px" }}>
+            <Search size={24} color="#64748b" />
+          </div>
           <div style={{ fontSize: "16px", fontWeight: 700, color: "#1e293b" }}>
             No images match your filter
           </div>
-          <div style={{ fontSize: "13px", marginTop: "4px" }}>
-            Try adjusting your search query or selecting a different SEO filter tab.
+          <div style={{ fontSize: "13px", marginTop: "4px", color: "#64748b" }}>
+            Try adjusting your search query or changing your filter criteria.
           </div>
         </div>
       ) : (
@@ -576,15 +800,31 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
               <div
                 key={file.id}
                 style={{
-                  background: "#ffffff",
-                  border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
-                  borderRadius: "14px",
+                  background: isSelected ? "#f8fafc" : "#ffffff",
+                  border: isSelected ? "2px solid #4f46e5" : "1px solid #e2e8f0",
+                  borderRadius: "16px",
                   overflow: "hidden",
-                  boxShadow: "0 2px 4px rgba(0,0,0,0.02)",
+                  boxShadow: isSelected
+                    ? "0 8px 16px -2px rgba(79, 70, 229, 0.12)"
+                    : "0 1px 3px rgba(0,0,0,0.02)",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  transition: "border 0.15s ease",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                }}
+                onMouseEnter={(e) => {
+                  if (!isSelected) {
+                    e.currentTarget.style.transform = "translateY(-2px)";
+                    e.currentTarget.style.boxShadow = "0 8px 16px -2px rgba(15, 23, 42, 0.06)";
+                    e.currentTarget.style.borderColor = "#cbd5e1";
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!isSelected) {
+                    e.currentTarget.style.transform = "none";
+                    e.currentTarget.style.boxShadow = "0 1px 3px rgba(0,0,0,0.02)";
+                    e.currentTarget.style.borderColor = "#e2e8f0";
+                  }
                 }}
               >
                 <div style={{ padding: "14px" }}>
@@ -605,10 +845,11 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                           checked={isSelected}
                           onChange={() => handleToggleSelectFile(file.id)}
                           style={{
-                            width: "15px",
-                            height: "15px",
+                            width: "16px",
+                            height: "16px",
                             cursor: "pointer",
                             marginTop: "2px",
+                            accentColor: "#4f46e5",
                           }}
                         />
                       )}
@@ -616,7 +857,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                         style={{
                           fontWeight: 700,
                           fontSize: "13px",
-                          color: "#1e293b",
+                          color: "#0f172a",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
@@ -661,11 +902,11 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                         alt={file.alt || file.name}
                         style={{
                           width: "100%",
-                          height: "120px",
+                          height: "135px",
                           objectFit: "cover",
                           borderRadius: "10px",
                           display: "block",
-                          background: "linear-gradient(135deg, #e2e8f0, #f8fafc)",
+                          background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)",
                         }}
                         loading="lazy"
                       />
@@ -673,15 +914,15 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                       <div
                         style={{
                           width: "100%",
-                          height: "120px",
+                          height: "135px",
                           borderRadius: "10px",
-                          background: "#f3f4f6",
+                          background: "#f1f5f9",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           fontSize: "12px",
                           fontWeight: 700,
-                          color: "#6b7280",
+                          color: "#64748b",
                         }}
                       >
                         FILE
@@ -691,37 +932,28 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
 
                   {/* Metadata List */}
                   <div style={{ fontSize: "12px", color: "#475569", lineHeight: 1.6 }}>
-                    {/* Optimization Status */}
-                    <div style={{ marginBottom: "4px" }}>
-                      <span style={{ color: "#111827", fontWeight: 700 }}>Optimization:</span>{" "}
-                      <strong
-                        style={{
-                          color: isOptimized
-                            ? "#15803d"
+                    {/* Optimization Status with StatusBadge */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                      <span style={{ color: "#0f172a", fontWeight: 700 }}>Status:</span>
+                      <StatusBadge
+                        status={
+                          isOptimized
+                            ? "COMPLETED"
                             : isFailed
-                              ? "#b91c1c"
+                              ? "FAILED"
                               : optInfo?.status === "PROCESSING"
-                                ? "#2563eb"
+                                ? "PROCESSING"
                                 : optInfo?.status === "PENDING"
-                                  ? "#d97706"
-                                  : "#475569",
-                        }}
-                      >
-                        {isOptimized
-                          ? "OPTIMIZED"
-                          : isFailed
-                            ? "FAILED"
-                            : optInfo?.status === "PROCESSING"
-                              ? "PROCESSING"
-                              : optInfo?.status === "PENDING"
-                                ? "PENDING"
-                                : "READY"}
-                      </strong>
+                                  ? "PENDING"
+                                  : "PENDING"
+                        }
+                        size="sm"
+                      />
                     </div>
 
                     {/* Format */}
-                    <div style={{ marginBottom: "4px" }}>
-                      <span style={{ color: "#111827", fontWeight: 700 }}>Format:</span>{" "}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                      <span style={{ color: "#0f172a", fontWeight: 700 }}>Format:</span>
                       <span
                         style={{
                           background: "#f1f5f9",
@@ -736,7 +968,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                       </span>
                     </div>
 
-                    {/* Alt Text with Manual Edit Action */}
+                    {/* Alt Text with Edit Action */}
                     <div style={{ marginBottom: "6px" }}>
                       <div
                         style={{
@@ -746,19 +978,18 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                           gap: "4px",
                         }}
                       >
-                        <span style={{ color: "#111827", fontWeight: 700 }}>Alt text:</span>
+                        <span style={{ color: "#0f172a", fontWeight: 700 }}>Alt text:</span>
                         <button
                           type="button"
                           onClick={() => setEditModalFile(file)}
                           style={{
                             background: "none",
                             border: "none",
-                            color: "#047857",
+                            color: "#4f46e5",
                             fontSize: "11px",
                             fontWeight: 700,
                             cursor: "pointer",
                             padding: "0",
-                            textDecoration: "underline",
                           }}
                         >
                           Edit
@@ -767,10 +998,11 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
 
                       <div
                         style={{
-                          color: file.alt ? "#1f2937" : "#9ca3af",
+                          color: file.alt ? "#1f2937" : "#94a3b8",
                           fontStyle: file.alt ? "normal" : "italic",
                           wordBreak: "break-word",
                           marginTop: "2px",
+                          fontSize: "11px",
                         }}
                       >
                         {file.alt || "No alt text"}
@@ -778,34 +1010,35 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                     </div>
 
                     {/* Dimensions */}
-                    <div style={{ marginBottom: "4px" }}>
-                      <span style={{ color: "#111827", fontWeight: 700 }}>Dimensions:</span>{" "}
-                      {file.width && file.height
-                        ? `${file.width} × ${file.height}`
-                        : "Unavailable"}
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
+                      <span style={{ color: "#0f172a", fontWeight: 700 }}>Dimensions:</span>
+                      <span>
+                        {file.width && file.height ? `${file.width} × ${file.height}` : "Auto"}
+                      </span>
                     </div>
 
                     {/* File Size Breakdown */}
                     {isOptimized && optInfo ? (
-                      <>
-                        <div style={{ marginBottom: "2px" }}>
-                          <span style={{ color: "#111827", fontWeight: 700 }}>Original:</span>{" "}
-                          {formatBytes(optInfo.originalSize || file.fileSize)}
+                      <div style={{ background: "#f8fafc", padding: "8px 10px", borderRadius: "8px", marginTop: "6px", border: "1px solid #e2e8f0" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "2px" }}>
+                          <span style={{ color: "#64748b" }}>Original:</span>
+                          <span style={{ fontWeight: 600 }}>{formatBytes(optInfo.originalSize || file.fileSize)}</span>
                         </div>
-                        <div style={{ marginBottom: "2px" }}>
-                          <span style={{ color: "#111827", fontWeight: 700 }}>Optimized:</span>{" "}
-                          <span style={{ color: "#047857", fontWeight: 700 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "2px" }}>
+                          <span style={{ color: "#64748b" }}>Optimized:</span>
+                          <span style={{ color: "#15803d", fontWeight: 700 }}>
                             {formatBytes(optInfo.optimizedSize)}
                           </span>
                         </div>
-                        <div style={{ marginBottom: "4px", color: "#15803d", fontWeight: 700 }}>
-                          Saved: {formatBytes(optInfo.savedBytes)} ({optInfo.savedPercentage}%)
+                        <div style={{ display: "flex", justifyContent: "space-between", color: "#15803d", fontWeight: 700 }}>
+                          <span>Saved:</span>
+                          <span>{formatBytes(optInfo.savedBytes)} ({optInfo.savedPercentage}%)</span>
                         </div>
-                      </>
+                      </div>
                     ) : (
-                      <div style={{ marginBottom: "4px" }}>
-                        <span style={{ color: "#111827", fontWeight: 700 }}>File size:</span>{" "}
-                        {formatBytes(effectiveSize)}
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
+                        <span style={{ color: "#0f172a", fontWeight: 700 }}>File size:</span>
+                        <span style={{ fontWeight: 600 }}>{formatBytes(effectiveSize)}</span>
                       </div>
                     )}
                   </div>
@@ -817,7 +1050,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                     style={{
                       borderTop: "1px solid #f1f5f9",
                       padding: "10px 14px",
-                      background: "#fcfdfe",
+                      background: "#fafafa",
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
@@ -833,40 +1066,92 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
                         fontSize: "11px",
                         fontWeight: 700,
                         cursor: "pointer",
-                        display: "flex",
+                        display: "inline-flex",
                         alignItems: "center",
                         gap: "4px",
                         padding: "0",
                       }}
                     >
-                      <span>🔍</span> SEO Details
+                      <Sliders size={13} />
+                      <span>SEO Details</span>
                     </button>
 
-                    <button
-                      type="button"
+                    <Button
+                      variant={isOptimized ? "secondary" : "primary"}
+                      size="sm"
+                      icon={<Zap size={13} />}
                       onClick={() => handleOptimizeClick(file)}
-                      style={{
-                        background: isOptimized ? "#0f766e" : "#047857",
-                        color: "#ffffff",
-                        border: "none",
-                        borderRadius: "8px",
-                        padding: "6px 14px",
-                        fontSize: "12px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        boxShadow: "0 2px 4px rgba(4, 120, 87, 0.15)",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                      }}
                     >
-                      <span>⚡</span> {isOptimized ? "Re-optimize" : "Optimize"}
-                    </button>
+                      {isOptimized ? "Re-optimize" : "Optimize"}
+                    </Button>
                   </div>
                 )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Floating Bottom Bulk Action Bar */}
+      {selectedFileIds.length > 0 && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: "24px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 80,
+            background: "#0f172a",
+            color: "#ffffff",
+            padding: "10px 20px",
+            borderRadius: "9999px",
+            boxShadow: "0 10px 25px rgba(15, 23, 42, 0.35)",
+            display: "flex",
+            alignItems: "center",
+            gap: "14px",
+            animation: "slideDown 0.2s ease-out",
+          }}
+        >
+          <span style={{ fontSize: "13px", fontWeight: 700 }}>
+            {selectedFileIds.length} images selected
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsBulkModalOpen(true)}
+            style={{
+              background: "#4f46e5",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "9999px",
+              padding: "7px 16px",
+              fontSize: "12px",
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              boxShadow: "0 2px 6px rgba(79, 70, 229, 0.4)",
+            }}
+          >
+            <Zap size={14} />
+            <span>Optimize Selected ({selectedFileIds.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDeselectAll}
+            style={{
+              background: "rgba(255, 255, 255, 0.15)",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "9999px",
+              padding: "7px 14px",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Clear Selection
+          </button>
         </div>
       )}
 

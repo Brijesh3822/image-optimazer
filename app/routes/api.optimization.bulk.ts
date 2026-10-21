@@ -3,6 +3,7 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { checkShopifyFileScopes } from "../services/shopifyFileOptimizer.server";
 import { getStoreSettings } from "../services/settings.server";
+import { getMonthlyUsage } from "../services/billing.server";
 import {
   triggerOptimizationQueue,
   retryFailedJobs,
@@ -10,6 +11,10 @@ import {
   getJobsStatus,
   getQueueStats,
 } from "../services/queue.server";
+import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
+import { validateSafeDownloadUrl, sanitizeErrorMessage } from "../utils/security.server";
+
+const MAX_BULK_IMAGE_COUNT = 250;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   let session: any;
@@ -26,7 +31,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const jobIdsParam = url.searchParams.get("jobIds");
   const jobIds = jobIdsParam
-    ? jobIdsParam.split(",").map((s) => s.trim()).filter(Boolean)
+    ? jobIdsParam.split(",").map((s) => s.trim()).filter(Boolean).slice(0, MAX_BULK_IMAGE_COUNT)
     : undefined;
 
   try {
@@ -45,7 +50,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   } catch (err: any) {
     console.error("[BulkOptimizationAPI] Error fetching job status:", err?.message);
     return Response.json(
-      { success: false, error: err?.message || "Failed to retrieve job status." },
+      { success: false, error: sanitizeErrorMessage(err?.message, "Failed to retrieve job status.") },
       { status: 500 }
     );
   }
@@ -74,6 +79,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       },
       { status: 401 }
     );
+  }
+
+  // Rate Limiting (10 requests / minute per shop)
+  const rateLimit = checkRateLimit(`${session.shop}:bulk-optimize`, {
+    maxRequests: 10,
+    windowSeconds: 60,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit);
   }
 
   const apiKey = process.env.SHOPIFY_API_KEY || "";
@@ -133,9 +147,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Action: Retry Failed Jobs
   if (actionType === "retry") {
     const targetJobIds = Array.isArray(body.jobIds)
-      ? body.jobIds
+      ? body.jobIds.slice(0, MAX_BULK_IMAGE_COUNT)
       : Array.isArray(body.imageIds)
-        ? body.imageIds
+        ? body.imageIds.slice(0, MAX_BULK_IMAGE_COUNT)
         : undefined;
 
     const retryResult = await retryFailedJobs(session.shop, targetJobIds);
@@ -145,9 +159,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Action: Cancel Pending Jobs
   if (actionType === "cancel") {
     const targetJobIds = Array.isArray(body.jobIds)
-      ? body.jobIds
+      ? body.jobIds.slice(0, MAX_BULK_IMAGE_COUNT)
       : Array.isArray(body.imageIds)
-        ? body.imageIds
+        ? body.imageIds.slice(0, MAX_BULK_IMAGE_COUNT)
         : undefined;
 
     const cancelResult = await cancelPendingJobs(session.shop, targetJobIds);
@@ -178,10 +192,22 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
   }
 
+  // Reject abusive huge payload requests
+  if (rawImageIds.length > MAX_BULK_IMAGE_COUNT * 2) {
+    return Response.json(
+      {
+        success: false,
+        code: "BATCH_SIZE_EXCEEDED",
+        error: `Request exceeds maximum batch limit of ${MAX_BULK_IMAGE_COUNT} images per bulk request.`,
+      },
+      { status: 400 }
+    );
+  }
+
   // Deduplicate image IDs
   const uniqueImageIds: string[] = Array.from(
     new Set(rawImageIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0))
-  );
+  ).slice(0, MAX_BULK_IMAGE_COUNT);
 
   if (uniqueImageIds.length === 0) {
     return Response.json(
@@ -189,6 +215,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       { status: 400 }
     );
   }
+
+  console.log(`[BULK] Selected images: ${rawImageIds.length}`);
+  console.log(`[BULK] Valid images: ${uniqueImageIds.length}`);
 
   try {
     // 1. Get or create shop record and settings
@@ -225,13 +254,35 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (f && typeof f.id === "string") filesMetaMap.set(f.id, f);
     }
 
+    // Check monthly plan usage before queuing jobs
+    const usage = await getMonthlyUsage(session.shop);
+    if (usage.remaining <= 0) {
+      console.warn(`[BulkOptimizationAPI] Plan limit reached for ${session.shop}: ${usage.used}/${usage.limit}`);
+      return Response.json(
+        {
+          success: false,
+          code: "USAGE_LIMIT_EXCEEDED",
+          error: `Monthly optimization limit reached (${usage.used} of ${usage.limit} images used). Please upgrade to Pro or Growth to bulk optimize images.`,
+          usage,
+        },
+        { status: 403 }
+      );
+    }
+
+    // Restrict processing to available monthly credits
+    const allowedImageIds = uniqueImageIds.slice(0, usage.remaining);
+    const limitCappedCount = uniqueImageIds.length - allowedImageIds.length;
+    if (limitCappedCount > 0) {
+      console.log(`[BulkOptimizationAPI] User requested ${uniqueImageIds.length} images, capped to ${usage.remaining} by monthly plan limit.`);
+    }
+
     let createdCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
     const createdJobIds: string[] = [];
     const trackedJobIds: string[] = [];
 
-    for (const rawId of uniqueImageIds) {
+    for (const rawId of allowedImageIds) {
       try {
         const fileMeta = filesMetaMap.get(rawId);
 
@@ -256,6 +307,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         // If not in DB yet, create it from provided metadata or fetch from Shopify
         if (!imageRecord) {
           if (fileMeta && fileMeta.url) {
+            const ssrfCheck = validateSafeDownloadUrl(String(fileMeta.url));
+            if (!ssrfCheck.valid) {
+              console.warn(`[BulkOptimizationAPI] Ingested URL failed SSRF validation for ${rawId}: ${ssrfCheck.error}`);
+              failedCount++;
+              continue;
+            }
+
             imageRecord = await prisma.image.create({
               data: {
                 shopId: shopRecord.id,
@@ -306,6 +364,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
               const url = node?.image?.url || node?.originalSource?.url || node?.url;
 
               if (url) {
+                const ssrfCheck = validateSafeDownloadUrl(url);
+                if (!ssrfCheck.valid) {
+                  console.warn(`[BulkOptimizationAPI] GraphQL URL failed SSRF validation for ${rawId}: ${ssrfCheck.error}`);
+                  failedCount++;
+                  continue;
+                }
+
                 imageRecord = await prisma.image.create({
                   data: {
                     shopId: shopRecord.id,
@@ -358,23 +423,23 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           continue;
         }
 
-        // Create new OptimizationJob (allowed if no job or previous job COMPLETED/FAILED/CANCELLED)
-        const newJob = await prisma.optimizationJob.create({
-          data: {
-            shopId: shopRecord.id,
-            productId: imageRecord.productId,
-            imageId: imageRecord.id,
-            status: "PENDING",
-            targetFormat,
-            quality,
-          },
-        });
-
-        // Set image status to PENDING
-        await prisma.image.update({
-          where: { id: imageRecord.id },
-          data: { status: "PENDING" },
-        });
+        // Create new OptimizationJob and update Image status atomically
+        const [newJob] = await prisma.$transaction([
+          prisma.optimizationJob.create({
+            data: {
+              shopId: shopRecord.id,
+              productId: imageRecord.productId,
+              imageId: imageRecord.id,
+              status: "PENDING",
+              targetFormat,
+              quality,
+            },
+          }),
+          prisma.image.update({
+            where: { id: imageRecord.id },
+            data: { status: "PENDING" },
+          }),
+        ]);
 
         console.log(`[BULK] Job created: ${newJob.id}`);
         createdJobIds.push(newJob.id);
@@ -390,6 +455,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     console.log(`[BULK] Jobs skipped: ${skippedCount}`);
 
     if (createdCount > 0 || trackedJobIds.length > 0) {
+      console.log("[BULK] Starting existing processor");
       triggerOptimizationQueue(session.shop);
     }
 
@@ -399,6 +465,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       skipped: skippedCount,
       failed: failedCount,
       started: true,
+      processingStarted: true,
       totalRequested: uniqueImageIds.length,
       jobIds: trackedJobIds,
       createdJobIds,

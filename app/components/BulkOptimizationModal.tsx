@@ -728,6 +728,41 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
                     </span>
                   </div>
                 )}
+
+                {/* Finished Result Summary (Requirement 13) */}
+                {isFinished && (
+                  <div
+                    style={{
+                      marginTop: "16px",
+                      padding: "12px 16px",
+                      borderRadius: "10px",
+                      background: failedCount === 0 ? "#f0fdf4" : "#fffbeb",
+                      border: failedCount === 0 ? "1px solid #bbf7d0" : "1px solid #fde68a",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: "13px",
+                        color: failedCount === 0 ? "#15803d" : "#92400e",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <span>{failedCount === 0 ? "✓" : "⚡"}</span>
+                      <span>Optimization completed ({totalCount} selected)</span>
+                    </div>
+                    <div style={{ fontSize: "12px", color: failedCount === 0 ? "#166534" : "#78350f" }}>
+                      {failedCount === 0 && skippedCount === 0
+                        ? `${completedCount} / ${totalCount} images optimized successfully.`
+                        : `${completedCount} completed, ${failedCount} failed, ${skippedCount} skipped.`}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Per-File Results List */}

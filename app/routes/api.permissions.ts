@@ -1,10 +1,21 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { checkShopifyFileScopes } from "../services/shopifyFileOptimizer.server";
+import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
+import { sanitizeErrorMessage } from "../utils/security.server";
 
 async function handlePermissionsCheck(request: Request) {
   try {
     const { admin, session } = await authenticate.admin(request);
+
+    // Rate Limiting (60 requests / minute per shop)
+    const rateLimit = checkRateLimit(`${session.shop}:permissions`, {
+      maxRequests: 60,
+      windowSeconds: 60,
+    });
+    if (!rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit);
+    }
 
     const result = await checkShopifyFileScopes(admin, session.shop, session.scope);
 
@@ -47,7 +58,7 @@ async function handlePermissionsCheck(request: Request) {
         hasReadFiles: false,
         error: {
           code: "SHOPIFY_API_ERROR",
-          message: error?.message || "Unable to check Shopify permissions.",
+          message: sanitizeErrorMessage(error?.message, "Unable to check Shopify permissions."),
         },
       },
       { status: 200 }

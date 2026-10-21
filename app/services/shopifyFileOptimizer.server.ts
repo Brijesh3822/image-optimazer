@@ -667,6 +667,32 @@ export async function optimizeAndReplaceShopifyFile(
         }
       }
 
+      if (!isLarger) {
+        try {
+          await prisma.imageOptimization.upsert({
+            where: { shop_fileId: { shop, fileId } },
+            create: {
+              shop,
+              fileId,
+              originalFileName: fileName,
+              originalUrl: imageUrl,
+              originalSize: optResult.originalSize || 0,
+              optimizedSize: 0,
+              savedBytes: 0,
+              savedPercentage: 0,
+              status: "FAILED",
+              errorMessage: optResult.error || "Optimization failed.",
+            },
+            update: {
+              status: "FAILED",
+              errorMessage: optResult.error || "Optimization failed.",
+            },
+          });
+        } catch (dbErr) {
+          console.error(`[ImageOptimizer] Failed to record failure for ${fileId}:`, dbErr);
+        }
+      }
+
       return {
         success: false,
         error: isLarger
@@ -691,6 +717,26 @@ export async function optimizeAndReplaceShopifyFile(
       resourceUrl = await performShopifyStagedUpload(admin, optResult);
     } catch (uploadErr: any) {
       console.error(`[ImageOptimizer] Staged upload error for ${fileId}:`, uploadErr?.message);
+      await prisma.imageOptimization.upsert({
+        where: { shop_fileId: { shop, fileId } },
+        create: {
+          shop,
+          fileId,
+          originalFileName: fileName,
+          originalUrl: imageUrl,
+          originalSize: optResult.originalSize || 0,
+          optimizedSize: 0,
+          savedBytes: 0,
+          savedPercentage: 0,
+          status: "FAILED",
+          errorMessage: uploadErr?.message || "Staged upload failed",
+        },
+        update: {
+          status: "FAILED",
+          errorMessage: uploadErr?.message || "Staged upload failed",
+        },
+      }).catch(() => {});
+
       return {
         success: false,
         error: uploadErr?.message || "Failed to upload the optimized image to Shopify storage.",
@@ -704,6 +750,26 @@ export async function optimizeAndReplaceShopifyFile(
       await updateShopifyFile(admin, fileId, resourceUrl, altText);
     } catch (updateErr: any) {
       console.error(`[ImageOptimizer] fileUpdate error for ${fileId}:`, updateErr?.message);
+      await prisma.imageOptimization.upsert({
+        where: { shop_fileId: { shop, fileId } },
+        create: {
+          shop,
+          fileId,
+          originalFileName: fileName,
+          originalUrl: imageUrl,
+          originalSize: optResult.originalSize || 0,
+          optimizedSize: 0,
+          savedBytes: 0,
+          savedPercentage: 0,
+          status: "FAILED",
+          errorMessage: updateErr?.message || "File update failed",
+        },
+        update: {
+          status: "FAILED",
+          errorMessage: updateErr?.message || "File update failed",
+        },
+      }).catch(() => {});
+
       return {
         success: false,
         error: updateErr?.message || "Shopify rejected the file update.",
@@ -718,6 +784,26 @@ export async function optimizeAndReplaceShopifyFile(
       verifiedNode = await pollFileUntilReady(admin, fileId);
     } catch (pollErr: any) {
       console.error(`[ImageOptimizer] Processing error for ${fileId}:`, pollErr?.message);
+      await prisma.imageOptimization.upsert({
+        where: { shop_fileId: { shop, fileId } },
+        create: {
+          shop,
+          fileId,
+          originalFileName: fileName,
+          originalUrl: imageUrl,
+          originalSize: optResult.originalSize || 0,
+          optimizedSize: 0,
+          savedBytes: 0,
+          savedPercentage: 0,
+          status: "FAILED",
+          errorMessage: pollErr?.message || "Shopify processing failed",
+        },
+        update: {
+          status: "FAILED",
+          errorMessage: pollErr?.message || "Shopify processing failed",
+        },
+      }).catch(() => {});
+
       if (pollErr?.message === "shopify_processing_timeout") {
         return {
           success: false,

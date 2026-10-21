@@ -1,5 +1,7 @@
 import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
+import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
+import { sanitizeErrorMessage } from "../utils/security.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   if (request.method.toUpperCase() !== "POST" && request.method.toUpperCase() !== "PUT") {
@@ -17,9 +19,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     session = authResult.session;
   } catch (error: any) {
     return Response.json(
-      { success: false, error: "Shopify authentication expired or invalid." },
+      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Shopify authentication expired or invalid." },
       { status: 401 }
     );
+  }
+
+  // Rate Limiting (60 requests / minute per shop)
+  const rateLimit = checkRateLimit(`${session.shop}:update-alt-text`, {
+    maxRequests: 60,
+    windowSeconds: 60,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit);
   }
 
   let body: any;
@@ -42,7 +53,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (!fileId || typeof fileId !== "string" || !fileId.startsWith("gid://shopify/")) {
     return Response.json(
-      { success: false, error: "Invalid or missing Shopify fileId." },
+      { success: false, error: "Invalid or missing Shopify fileId. Must be a valid Shopify GID." },
       { status: 400 }
     );
   }
@@ -108,7 +119,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   } catch (error: any) {
     console.error("[AltTextUpdate] Failed to update alt text:", error);
     return Response.json(
-      { success: false, error: error?.message || "Unable to update alt text in Shopify." },
+      { success: false, error: sanitizeErrorMessage(error?.message, "Unable to update alt text in Shopify.") },
       { status: 500 }
     );
   }

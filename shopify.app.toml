@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "15b7408d38d3502b5e843ffe05fffebe"
-name = "image optimazer"
+name = "Image Optimizer"
 application_url = "https://example.com"
 embedded = true
 
@@ -37,6 +37,11 @@ type = "multi_line_text_field"
 
 [webhooks]
 api_version = "2026-07"
+
+  [webhooks.privacy_compliance]
+  customer_data_request_url = "/webhooks/customers/data_request"
+  customer_deletion_url = "/webhooks/customers/redact"
+  shop_deletion_url = "/webhooks/shop/redact"
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/uninstalled"

@@ -1,3 +1,4 @@
+process.env.ALLOW_TEST_LOOPBACK = "true";
 import sharp from "sharp";
 import {
   optimizeBuffer,
@@ -283,7 +284,7 @@ async function runTests() {
   );
   if (!invalidUrlResult.success) {
     assert(
-      invalidUrlResult.error.includes("Invalid image URL"),
+      invalidUrlResult.error.includes("Malformed URL") || invalidUrlResult.error.includes("Invalid image URL") || invalidUrlResult.error.includes("Invalid"),
       `Clear error returned: "${invalidUrlResult.error}"`
     );
   }

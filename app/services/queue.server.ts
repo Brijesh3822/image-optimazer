@@ -22,7 +22,7 @@ export interface QueueStatus {
  * Runs asynchronously without blocking the caller.
  */
 export function triggerOptimizationQueue(shopDomain?: string): void {
-  console.log("[BULK] Starting optimization queue");
+  console.log("[BULK] Starting existing processor");
   // Fire immediately without blocking
   processOptimizationQueue(shopDomain).catch((err: any) => {
     console.error(`[BULK] Queue start failed: ${err?.message || "Unknown error"}`);
@@ -49,18 +49,38 @@ export async function processOptimizationQueue(shopDomain?: string): Promise<{ p
   let errorCount = 0;
 
   try {
-    // Recover any stale PROCESSING jobs older than 3 minutes (e.g. from server restarts)
+    // Recover any stale PROCESSING jobs older than 3 minutes with bounded retries
     try {
-      await prisma.optimizationJob.updateMany({
+      const staleThreshold = new Date(Date.now() - 180000);
+      const staleJobs = await prisma.optimizationJob.findMany({
         where: {
           status: "PROCESSING",
           ...(shopDomain ? { shop: { shopifyDomain: shopDomain } } : {}),
-          startedAt: { lt: new Date(Date.now() - 180000) },
-        },
-        data: {
-          status: "PENDING",
+          startedAt: { lt: staleThreshold },
         },
       });
+
+      for (const stale of staleJobs) {
+        if (stale.retryCount < 3) {
+          await prisma.optimizationJob.update({
+            where: { id: stale.id },
+            data: {
+              status: "PENDING",
+              retryCount: { increment: 1 },
+              errorMessage: "Recovered from stale processing state.",
+            },
+          });
+        } else {
+          await prisma.optimizationJob.update({
+            where: { id: stale.id },
+            data: {
+              status: "FAILED",
+              completedAt: new Date(),
+              errorMessage: "Job timed out and reached maximum retry limit (3 attempts).",
+            },
+          });
+        }
+      }
     } catch (cleanErr) {
       console.warn("[Queue] Error cleaning stale processing jobs:", cleanErr);
     }
@@ -71,7 +91,7 @@ export async function processOptimizationQueue(shopDomain?: string): Promise<{ p
         where: {
           status: "PENDING",
           id: { notIn: Array.from(activeJobIds) },
-          ...(shopDomain ? { shop: { shopifyDomain: shopDomain } } : {}),
+          shop: { installed: true, ...(shopDomain ? { shopifyDomain: shopDomain } : {}) },
         },
         include: {
           image: true,
@@ -110,7 +130,7 @@ export async function processOptimizationQueue(shopDomain?: string): Promise<{ p
         }
 
         console.log(`[QUEUE] Job claimed: ${job.id}`);
-        console.log(`[QUEUE] Status: PROCESSING`);
+        console.log(`[QUEUE] PROCESSING`);
 
         await prisma.image.update({
           where: { id: job.image.id },
@@ -190,7 +210,7 @@ async function executeOptimizationJob(job: any): Promise<void> {
 
   console.log(`[AUTO-OPTIMIZE] Job claimed`);
   console.log(`[Queue] Processing Job ${jobId} for image ${image.shopifyImageId} (${shop.shopifyDomain})`);
-  console.log("[QUEUE] Optimizer started");
+  console.log("[OPTIMIZER] Started");
 
   // 1. Ensure Job and Image are in PROCESSING state (idempotent)
   await prisma.$transaction([
@@ -436,8 +456,8 @@ async function executeOptimizationJob(job: any): Promise<void> {
 
     console.log("[AUTO-OPTIMIZE] Optimization completed");
     console.log(`[Queue] Job ${jobId} completed successfully! Saved ${optResult.savedBytes} bytes (${optResult.savedPercentage}%)`);
-    console.log("[QUEUE] Optimizer completed");
-    console.log("[QUEUE] Status: COMPLETED");
+    console.log("[OPTIMIZER] Completed");
+    console.log("[QUEUE] COMPLETED");
   } catch (err: any) {
     const errorMsg = err?.message || "Optimization failed.";
     console.error(`[AUTO-OPTIMIZE] Optimization failed\nError: ${errorMsg}`);
@@ -573,6 +593,13 @@ export async function retryOptimizationJob(jobId: string, shopDomain: string): P
       return { success: false, error: "Job not found." };
     }
 
+    if (job.retryCount >= 3) {
+      return {
+        success: false,
+        error: "Job has reached maximum retry limit (3 attempts). Please initiate a new optimization.",
+      };
+    }
+
     await prisma.optimizationJob.update({
       where: { id: jobId },
       data: {
@@ -596,6 +623,7 @@ export async function retryOptimizationJob(jobId: string, shopDomain: string): P
 
 /**
  * Retries all failed jobs for a shop, optionally filtered by specific jobIds.
+ * Automatically excludes jobs that have already reached maximum retry limit (3).
  */
 export async function retryFailedJobs(
   shopDomain: string,
@@ -614,6 +642,7 @@ export async function retryFailedJobs(
       where: {
         shopId: shop.id,
         status: "FAILED",
+        retryCount: { lt: 3 },
         ...(jobIds && jobIds.length > 0 ? { id: { in: jobIds } } : {}),
       },
     });

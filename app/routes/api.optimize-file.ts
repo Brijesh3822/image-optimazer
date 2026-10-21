@@ -5,6 +5,9 @@ import {
   checkShopifyFileScopes,
 } from "../services/shopifyFileOptimizer.server";
 import { getStoreSettings } from "../services/settings.server";
+import { canOptimizeImage, canUseFormat } from "../services/billing.server";
+import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
+import { validateSafeDownloadUrl, sanitizeErrorMessage } from "../utils/security.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   return Response.json(
@@ -40,6 +43,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       },
       { status: 401 }
     );
+  }
+
+  // Rate Limiting (60 requests / minute per shop)
+  const rateLimit = checkRateLimit(`${session.shop}:optimize-file`, {
+    maxRequests: 60,
+    windowSeconds: 60,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit);
   }
 
   const apiKey = process.env.SHOPIFY_API_KEY || "";
@@ -101,11 +113,54 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
+  // SSRF Check on image URL
+  const ssrfCheck = validateSafeDownloadUrl(imageUrl);
+  if (!ssrfCheck.valid) {
+    return Response.json(
+      {
+        success: false,
+        code: "SECURITY_VIOLATION_SSRF",
+        error: ssrfCheck.error || "The provided image URL is not allowed.",
+      },
+      { status: 400 }
+    );
+  }
+
   // Retrieve store settings for fallback format & quality
   const storeSettings = await getStoreSettings(session.shop);
   const rawFormat = format || storeSettings.outputFormat || "webp";
   const effectiveFormat = rawFormat === "original" ? "webp" : rawFormat;
   const effectiveQuality = quality ? Number(quality) : storeSettings.quality || 80;
+
+  // 1. Server-side monthly usage check
+  const usageCheck = await canOptimizeImage(session.shop, 1);
+  if (!usageCheck.allowed) {
+    console.warn(`[OptimizeFile] Usage limit reached for ${session.shop}: ${usageCheck.used}/${usageCheck.limit}`);
+    return Response.json(
+      {
+        success: false,
+        code: "USAGE_LIMIT_EXCEEDED",
+        error: usageCheck.error || "Monthly image optimization limit reached. Please upgrade your plan.",
+        usage: usageCheck,
+      },
+      { status: 403 }
+    );
+  }
+
+  // 2. Server-side format restriction check (e.g. AVIF only on Pro/Growth)
+  if (effectiveFormat === "avif") {
+    const isAvifAllowed = await canUseFormat(session.shop, "avif");
+    if (!isAvifAllowed) {
+      return Response.json(
+        {
+          success: false,
+          code: "PLAN_UPGRADE_REQUIRED",
+          error: "AVIF compression is available on the Pro and Growth plans. Please upgrade to use AVIF format.",
+        },
+        { status: 403 }
+      );
+    }
+  }
 
   const result = await optimizeAndReplaceShopifyFile({
     admin,

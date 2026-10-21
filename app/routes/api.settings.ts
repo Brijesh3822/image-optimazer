@@ -1,6 +1,8 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
-import { getStoreSettings, saveStoreSettings, validateSettings } from "../services/settings.server";
+import { getStoreSettings, saveStoreSettings } from "../services/settings.server";
+import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
+import { sanitizeErrorMessage } from "../utils/security.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   try {
@@ -34,6 +36,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
+  // Rate Limiting (30 req/min per shop)
+  const rateLimit = checkRateLimit(`${session.shop}:settings`, {
+    maxRequests: 30,
+    windowSeconds: 60,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit);
+  }
+
   let body: any;
   try {
     const contentType = request.headers.get("content-type") || "";
@@ -50,17 +61,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  const result = await saveStoreSettings(session.shop, body);
-  if (!result.success) {
+  try {
+    const result = await saveStoreSettings(session.shop, body);
+    if (!result.success) {
+      return Response.json(
+        { success: false, error: sanitizeErrorMessage(result.error, "Unable to save settings.") },
+        { status: 400 }
+      );
+    }
+
+    return Response.json({
+      success: true,
+      message: "Settings saved successfully",
+      settings: result.settings,
+    });
+  } catch (err: any) {
     return Response.json(
-      { success: false, error: result.error || "Unable to save settings." },
+      { success: false, error: sanitizeErrorMessage(err?.message, "Failed to save settings.") },
       { status: 500 }
     );
   }
-
-  return Response.json({
-    success: true,
-    message: "Settings saved successfully",
-    settings: result.settings,
-  });
 };

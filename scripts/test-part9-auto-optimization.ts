@@ -1,7 +1,7 @@
 import "dotenv/config";
 import prisma from "../app/db.server";
 import { handleProductWebhook } from "../app/services/productWebhook.server";
-import { processOptimizationQueue, getQueueStats, retryOptimizationJob } from "../app/services/queue.server";
+import { getQueueStats, retryOptimizationJob } from "../app/services/queue.server";
 
 async function runTests() {
   console.log("==================================================");
@@ -28,11 +28,18 @@ async function runTests() {
     where: { shopifyDomain: { in: [testShopA, testShopB] } },
   });
 
-  // Setup Shop A
+  // Setup Shop A (PRO plan so autoOptimize feature gate is permitted when enabled)
   const shopA = await prisma.shop.create({
     data: {
       shopifyDomain: testShopA,
       installed: true,
+      subscription: {
+        create: {
+          plan: "PRO",
+          status: "ACTIVE",
+          price: 9.99,
+        },
+      },
       settings: {
         create: {
           autoOptimize: false,
@@ -42,14 +49,21 @@ async function runTests() {
         },
       },
     },
-    include: { settings: true },
+    include: { settings: true, subscription: true },
   });
 
-  // Setup Shop B
+  // Setup Shop B (PRO plan with autoOptimize enabled)
   const shopB = await prisma.shop.create({
     data: {
       shopifyDomain: testShopB,
       installed: true,
+      subscription: {
+        create: {
+          plan: "PRO",
+          status: "ACTIVE",
+          price: 9.99,
+        },
+      },
       settings: {
         create: {
           autoOptimize: true,
@@ -59,7 +73,7 @@ async function runTests() {
         },
       },
     },
-    include: { settings: true },
+    include: { settings: true, subscription: true },
   });
 
   // -------------------------------------------------------------

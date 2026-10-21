@@ -11,8 +11,33 @@ import { OptimizationSettingsCard } from "../components/OptimizationSettingsCard
 import { checkShopifyFileScopes } from "../services/shopifyFileOptimizer.server";
 import { getStoreSettings, type OptimizationSettings } from "../services/settings.server";
 import { getQueueStats, triggerOptimizationQueue, type QueueStatistics } from "../services/queue.server";
+import { getAnalyticsData, type AnalyticsResponse } from "../services/analytics.server";
+import { AnalyticsDashboard } from "../components/AnalyticsDashboard";
+import { getMonthlyUsage, syncSubscription, type MonthlyUsageInfo } from "../services/billing.server";
+import { BillingCard } from "../components/BillingCard";
 import { formatBytes } from "../utils/formatters";
 import { analyzeImageSeo } from "../utils/seoAnalyzer";
+import { MetricCard } from "../components/ui/MetricCard";
+import { Sidebar, type TabType } from "../components/layout/Sidebar";
+import { Header } from "../components/layout/Header";
+import { HelpModal } from "../components/HelpModal";
+import {
+  Sparkles,
+  Zap,
+  ChartNoAxesCombined,
+  Images,
+  History as HistoryIcon,
+  Settings2,
+  CreditCard,
+  ShieldCheck,
+  TrendingUp,
+  Clock,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  HardDrive,
+} from "../components/ui/Icons";
+import { StatusBadge } from "../components/ui/StatusBadge";
 
 type ShopifyImageNode = {
   id: string;
@@ -119,6 +144,8 @@ type LoaderData = {
   history: HistoryRecord[];
   settings: OptimizationSettings;
   queueStats: QueueStatistics;
+  analytics: AnalyticsResponse | null;
+  usage: MonthlyUsageInfo;
 };
 
 
@@ -596,6 +623,27 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
   // Load real-time optimization queue statistics
   const queueStats = await getQueueStats(session.shop);
 
+  // Load initial analytics dataset
+  let analytics: AnalyticsResponse | null = null;
+  try {
+    analytics = await getAnalyticsData(session.shop, { range: "30d" });
+  } catch (analyticsErr) {
+    console.warn("[Loader] Failed to fetch initial analytics:", analyticsErr);
+  }
+
+  // If returning from Shopify billing confirmation, sync subscription immediately
+  const requestUrl = new URL(request.url);
+  if (requestUrl.searchParams.get("billing") === "confirmed") {
+    try {
+      await syncSubscription(admin, session.shop);
+    } catch (syncErr) {
+      console.warn("[Loader] Subscription confirmation sync warning:", syncErr);
+    }
+  }
+
+  // Load monthly usage information
+  const usage = await getMonthlyUsage(session.shop);
+
   const shopName = session.shop;
   const shopDomain = session.shop;
   const totalProducts = products.length;
@@ -624,6 +672,8 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
     history: historyRecords,
     settings,
     queueStats,
+    analytics,
+    usage,
   };
 };
 
@@ -655,7 +705,11 @@ export default function Index() {
     total: 0,
   };
 
-  const [activeTab, setActiveTab] = useState<"FILES" | "HISTORY" | "SETTINGS">("FILES");
+  type TabType = "DASHBOARD" | "FILES" | "HISTORY" | "ANALYTICS" | "SETTINGS" | "BILLING";
+  const [activeTab, setActiveTab] = useState<TabType>("DASHBOARD");
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [files, setFiles] = useState<ShopifyFile[]>(initialFiles);
   const [optimizationsMap, setOptimizationsMap] = useState<Record<string, OptimizedFileInfo>>(
     initialOptimizationsMap
@@ -723,8 +777,7 @@ export default function Index() {
     return () => clearInterval(interval);
   }, [queueStatsState?.pending, queueStatsState?.processing, revalidator]);
 
-  // When user returns to the app tab (e.g. after uploading an image in Shopify Admin),
-  // automatically check for new images and trigger auto-optimization
+  // When user returns to the app tab, auto-revalidate
   useEffect(() => {
     const handleFocus = () => {
       revalidator.revalidate();
@@ -770,13 +823,8 @@ export default function Index() {
 
   const averageSeoScore = imageFiles.length > 0 ? Math.round(totalSeoScore / imageFiles.length) : 0;
 
-  const statusColor = connected ? "#10b981" : "#ef4444";
-  const statusText = connected ? "Connected" : "Disconnected";
-
-
   // Handle successful optimization from single or bulk flow
   const handleOptimizationSuccess = (result: ReplaceSuccessData) => {
-    // 1. Update optimizations map
     setOptimizationsMap((prev) => ({
       ...prev,
       [result.fileId]: {
@@ -790,7 +838,6 @@ export default function Index() {
       },
     }));
 
-    // 2. Prepend / update history record
     setHistory((prev) => {
       const existingIdx = prev.findIndex((h) => h.fileId === result.fileId);
       const newRecord: HistoryRecord = {
@@ -824,7 +871,6 @@ export default function Index() {
       return [newRecord, ...prev];
     });
 
-    // 3. Update files array
     setFiles((prev) =>
       prev.map((f) =>
         f.id === result.fileId
@@ -839,7 +885,7 @@ export default function Index() {
     );
   };
 
-  const handleRetryHistoryItem = (record: HistoryRecord) => {
+  const handleRetryHistoryItem = (_record: HistoryRecord) => {
     setActiveTab("FILES");
   };
 
@@ -877,385 +923,544 @@ export default function Index() {
     }
   };
 
+  const isQueueActive = (queueStatsState?.pending ?? 0) > 0 || (queueStatsState?.processing ?? 0) > 0;
+
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 18) return "Good afternoon";
+    return "Good evening";
+  };
+
+  const tabTitles: Record<TabType, string> = {
+    DASHBOARD: "Dashboard Overview",
+    FILES: "Store Images",
+    HISTORY: "Optimization History",
+    ANALYTICS: "Performance Analytics",
+    SETTINGS: "Optimization Settings",
+    BILLING: "Subscription & Billing",
+  };
+
   return (
     <div
       style={{
-        minHeight: "100vh",
-        background: "#edf2f7",
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
-        color: "#111827",
+        display: "flex",
+        height: "100vh",
+        maxHeight: "100vh",
+        background: "#f8fafc",
+        fontFamily: "var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif)",
+        color: "#0f172a",
+        width: "100%",
+        maxWidth: "100%",
+        overflow: "hidden",
       }}
     >
-      <div style={{ maxWidth: "1280px", margin: "0 auto", padding: "24px" }}>
-        {error && (
-          <div
-            style={{
-              marginBottom: "16px",
-              background: "rgba(239, 68, 68, 0.08)",
-              border: "1px solid rgba(239, 68, 68, 0.18)",
-              color: "#991b1b",
-              padding: "12px 14px",
-              borderRadius: "12px",
-              fontSize: "14px",
-              fontWeight: 500,
-            }}
-          >
-            {error}
-          </div>
-        )}
+      {/* Modern Fixed/Drawer Sidebar */}
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        filesCount={files.length}
+        historyCount={history.length}
+        usage={loaderData.usage}
+        shopDomain={shopDomain}
+        isOpen={isMobileSidebarOpen}
+        onClose={() => setIsMobileSidebarOpen(false)}
+        onOpenHelp={() => setIsHelpModalOpen(true)}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
+      />
 
-        {loaderData.hasWriteFiles === false && (
-          <div
-            style={{
-              marginBottom: "16px",
-              background: "#fffbeb",
-              border: "1px solid #fde68a",
-              color: "#92400e",
-              padding: "16px 18px",
-              borderRadius: "12px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "12px",
-            }}
-          >
-            <div>
-              <div style={{ fontWeight: 800, fontSize: "14px", marginBottom: "4px" }}>
-                Optimization Notice: Shopify File Permission Required
-              </div>
-              <div style={{ fontSize: "13px", color: "#78350f" }}>
-                The app needs the <code>write_files</code> permission to update and replace images in your Shopify store.
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = loaderData.reauthUrl || `https://${shopDomain}/admin/oauth/install`;
-                  try {
-                    if (window.top && window.top !== window) {
-                      window.top.location.href = target;
-                    } else {
-                      window.location.href = target;
-                    }
-                  } catch {
-                    window.open(target, "_top");
-                  }
-                }}
-                style={{
-                  background: "#047857",
-                  color: "#ffffff",
-                  border: "none",
-                  borderRadius: "8px",
-                  padding: "8px 16px",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                ⚡ Grant Permission
-              </button>
-            </div>
-          </div>
-        )}
+      {/* Main Content Area */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", height: "100vh", minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
+        {/* Top Header */}
+        <Header
+          activeTabTitle={tabTitles[activeTab]}
+          shopDomain={shopDomain}
+          autoOptimize={settings.autoOptimize}
+          onSync={handleSyncProducts}
+          syncing={syncing}
+          onToggleMobileMenu={() => setIsMobileSidebarOpen((prev) => !prev)}
+          onOpenHelp={() => setIsHelpModalOpen(true)}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebarCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
+        />
 
-        {/* Dashboard Banner */}
+        {/* Scrollable Main Content Container */}
         <div
           style={{
-            background: "linear-gradient(135deg, #122033 0%, #1b2a3f 100%)",
-            borderRadius: "16px 16px 0 0",
-            padding: "20px 24px 22px",
-            color: "#ffffff",
-            boxShadow: "0 12px 22px rgba(15, 23, 42, 0.08)",
-          }}
-        >
-          <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "#a5b4fc" }}>
-            Dashboard overview
-          </div>
-          <div style={{ marginTop: "12px", fontSize: "30px", fontWeight: 800, letterSpacing: "-0.04em" }}>Image Optimizer</div>
-        </div>
-
-        {/* Store Info Card */}
-        <div
-          style={{
-            background: "#f5f7fa",
-            border: "1px solid #e4e7eb",
-            borderTop: "none",
-            borderRadius: "0 0 16px 16px",
-            padding: "18px 20px 20px",
-            marginBottom: "20px",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
-            <div style={{ fontSize: "11px", letterSpacing: "0.12em", textTransform: "uppercase", color: "#6b7280", fontWeight: 800 }}>
-              Store & Automation Status
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-              {/* Automatic Optimization Status Indicator */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  background: settings.autoOptimize ? "#f0fdf4" : "#f1f5f9",
-                  color: settings.autoOptimize ? "#15803d" : "#64748b",
-                  border: settings.autoOptimize ? "1px solid #bbf7d0" : "1px solid #cbd5e1",
-                  borderRadius: "999px",
-                  padding: "6px 12px",
-                  fontSize: "12px",
-                  fontWeight: 800,
-                }}
-              >
-                <span
-                  style={{
-                    width: "8px",
-                    height: "8px",
-                    borderRadius: "50%",
-                    background: settings.autoOptimize ? "#16a34a" : "#94a3b8",
-                    display: "inline-block",
-                  }}
-                />
-                Automatic Optimization: {settings.autoOptimize ? "ON" : "OFF"}
-              </div>
-
-              {/* Store Connection Status */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  background: "#ecfeff",
-                  color: "#0f766e",
-                  border: "1px solid #a5f3fc",
-                  borderRadius: "999px",
-                  padding: "6px 10px",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                }}
-              >
-                <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: statusColor, display: "inline-block" }} />
-                {statusText}
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "14px" }}>
-            <div style={{ background: "#ffffff", border: "1px solid #e5e7eb", borderRadius: "10px", padding: "14px 16px" }}>
-              <div style={{ fontSize: "11px", color: "#6b7280", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px", fontWeight: 700 }}>
-                Store name
-              </div>
-              <div style={{ fontSize: "18px", fontWeight: 700, color: "#111827" }}>{shopName}</div>
-            </div>
-            <div style={{ background: "#ffffff", border: "1px solid #e5e7eb", borderRadius: "10px", padding: "14px 16px" }}>
-              <div style={{ fontSize: "11px", color: "#6b7280", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px", fontWeight: 700 }}>
-                Myshopifydomain
-              </div>
-              <div style={{ fontSize: "18px", fontWeight: 700, color: "#111827", wordBreak: "break-word" }}>{shopDomain}</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Dashboard Statistics Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-          <div style={{ fontSize: "18px", fontWeight: 700, color: "#111827" }}>Dashboard</div>
-          <button
-            type="button"
-            onClick={handleSyncProducts}
-            disabled={syncing}
-            style={{
-              background: syncing ? "#4b5563" : "#047857",
-              color: "#ffffff",
-              border: "none",
-              borderRadius: "8px",
-              padding: "10px 18px",
-              fontSize: "13px",
-              fontWeight: 700,
-              cursor: syncing ? "not-allowed" : "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              boxShadow: "0 2px 4px rgba(4, 120, 87, 0.2)",
-            }}
-          >
-            <span>{syncing ? "⏳ Syncing Store Images..." : "⚡ Sync & Optimize Products"}</span>
-          </button>
-        </div>
-
-        {syncMessage && (
-          <div
-            style={{
-              marginBottom: "16px",
-              padding: "12px 16px",
-              borderRadius: "10px",
-              fontSize: "13px",
-              fontWeight: 700,
-              background: syncMessage.type === "success" ? "#f0fdf4" : "#fef2f2",
-              border: syncMessage.type === "success" ? "1px solid #bbf7d0" : "1px solid #fecaca",
-              color: syncMessage.type === "success" ? "#15803d" : "#991b1b",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <span>{syncMessage.text}</span>
-            <button
-              type="button"
-              onClick={() => setSyncMessage(null)}
-              style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" }}
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {/* Core & SEO Statistics Cards */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: "14px", marginBottom: "14px" }}>
-          {[
-            { label: "Total Products", value: totalProducts, tone: "#ffffff" },
-            { label: "Total Files", value: totalFiles, tone: "#ffffff" },
-            { label: "Total Images", value: totalImages, tone: "#ffffff" },
-            { label: "Space Saved", value: liveSpaceSavedText, tone: "#eaf3ff" },
-          ].map((stat) => (
-            <div key={stat.label} style={{ background: stat.tone, border: "1px solid #e5e7eb", borderRadius: "12px", padding: "16px 14px" }}>
-              <div style={{ fontSize: "11px", color: "#6b7280", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px", fontWeight: 700 }}>
-                {stat.label}
-              </div>
-              <div style={{ fontSize: "24px", fontWeight: 800, color: "#111827" }}>{stat.value}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Optimization Queue Statistics Row */}
-        <div style={{ marginBottom: "14px" }}>
-          <div style={{ fontSize: "12px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "#475569", marginBottom: "8px" }}>
-            Optimization Queue Statistics
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: "14px" }}>
-            {[
-              { label: "Queue: Pending", value: queueStatsState?.pending ?? 0, tone: "#fffbeb", textTone: "#92400e" },
-              { label: "Queue: Processing", value: queueStatsState?.processing ?? 0, tone: "#e0f2fe", textTone: "#0369a1" },
-              { label: "Queue: Completed", value: queueStatsState?.completed ?? 0, tone: "#e8fff3", textTone: "#15803d" },
-              { label: "Queue: Failed", value: queueStatsState?.failed ?? 0, tone: "#fef2f2", textTone: "#b91c1c" },
-            ].map((stat) => (
-              <div key={stat.label} style={{ background: stat.tone, border: "1px solid #e5e7eb", borderRadius: "12px", padding: "14px 16px" }}>
-                <div style={{ fontSize: "11px", color: stat.textTone, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "6px", fontWeight: 800 }}>
-                  {stat.label}
-                </div>
-                <div style={{ fontSize: "22px", fontWeight: 800, color: "#111827" }}>{stat.value}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(120px, 1fr))", gap: "14px", marginBottom: "24px" }}>
-          {[
-            { label: "Optimized Images", value: optimizedCount, tone: "#e8fff3" },
-            { label: "Images With Alt Text", value: imagesWithAltCount, tone: "#f0fdf4" },
-            { label: "Missing Alt Text", value: missingAltCount, tone: "#fffbeb" },
-            { label: "Average SEO Score", value: `${averageSeoScore}/100`, tone: "#f5f3ff" },
-          ].map((stat) => (
-            <div key={stat.label} style={{ background: stat.tone, border: "1px solid #e5e7eb", borderRadius: "12px", padding: "16px 14px" }}>
-              <div style={{ fontSize: "11px", color: "#6b7280", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px", fontWeight: 700 }}>
-                {stat.label}
-              </div>
-              <div style={{ fontSize: "24px", fontWeight: 800, color: "#111827" }}>{stat.value}</div>
-            </div>
-          ))}
-        </div>
-
-
-        {/* Navigation Tabs */}
-        <div
-          style={{
+            flex: 1,
+            overflowY: "auto",
+            overflowX: "hidden",
+            WebkitOverflowScrolling: "touch",
             display: "flex",
-            gap: "8px",
-            marginBottom: "18px",
-            borderBottom: "2px solid #e2e8f0",
-            paddingBottom: "8px",
+            flexDirection: "column",
           }}
         >
-          {[
-            { id: "FILES", label: "🖼️ Shopify Files", count: files.length },
-            { id: "HISTORY", label: "📜 Optimization History", count: history.length },
-            { id: "SETTINGS", label: "⚙️ Optimization Settings" },
-          ].map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as any)}
+          <main style={{ flex: 1, maxWidth: "1320px", width: "100%", margin: "0 auto", padding: "20px 20px 48px", boxSizing: "border-box" }}>
+            {/* Error Banner */}
+            {error && (
+              <div
+                role="alert"
                 style={{
-                  padding: "10px 18px",
-                  borderRadius: "10px",
-                  border: "none",
-                  background: isActive ? "#047857" : "#ffffff",
-                  color: isActive ? "#ffffff" : "#475569",
-                  fontWeight: 800,
+                  marginBottom: "18px",
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#991b1b",
+                  padding: "14px 18px",
+                  borderRadius: "14px",
                   fontSize: "13px",
-                  cursor: "pointer",
+                  fontWeight: 600,
                   display: "flex",
                   alignItems: "center",
-                  gap: "8px",
-                  boxShadow: isActive ? "0 4px 6px -1px rgba(4, 120, 87, 0.2)" : "0 1px 2px rgba(0,0,0,0.05)",
-                  transition: "all 0.15s ease",
+                  gap: "10px",
                 }}
               >
-                <span>{tab.label}</span>
-                {tab.count !== undefined && (
-                  <span
-                    style={{
-                      background: isActive ? "rgba(255,255,255,0.25)" : "#f1f5f9",
-                      color: isActive ? "#ffffff" : "#64748b",
-                      padding: "2px 6px",
-                      borderRadius: "999px",
-                      fontSize: "11px",
-                      fontWeight: 800,
-                    }}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                <AlertCircle size={18} color="#dc2626" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Shopify Permission Banner */}
+            {loaderData.hasWriteFiles === false && (
+              <div
+                style={{
+                  marginBottom: "20px",
+                  background: "#fffbeb",
+                  border: "1px solid #fde68a",
+                  color: "#92400e",
+                  padding: "16px 20px",
+                  borderRadius: "14px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "14px",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: "14px", color: "#78350f", marginBottom: "3px" }}>
+                    Shopify File Permission Required
+                  </div>
+                  <div style={{ fontSize: "12px", color: "#92400e" }}>
+                    The app requires the <code>write_files</code> permission to replace and optimize store images.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = loaderData.reauthUrl || `https://${shopDomain}/admin/oauth/install`;
+                    try {
+                      if (window.top && window.top !== window) {
+                        window.top.location.href = target;
+                      } else {
+                        window.location.href = target;
+                      }
+                    } catch {
+                      window.open(target, "_top");
+                    }
+                  }}
+                  style={{
+                    background: "#4f46e5",
+                    color: "#ffffff",
+                    border: "none",
+                    borderRadius: "8px",
+                    padding: "9px 16px",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    boxShadow: "0 2px 4px rgba(79, 70, 229, 0.25)",
+                  }}
+                >
+                  <Zap size={14} />
+                  <span>Grant write_files Scope</span>
+                </button>
+              </div>
+            )}
+
+            {/* Sync Status Toast */}
+            {syncMessage && (
+              <div
+                style={{
+                  marginBottom: "18px",
+                  padding: "12px 18px",
+                  borderRadius: "12px",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  background: syncMessage.type === "success" ? "#f0fdf4" : "#fef2f2",
+                  border: syncMessage.type === "success" ? "1px solid #bbf7d0" : "1px solid #fecaca",
+                  color: syncMessage.type === "success" ? "#15803d" : "#991b1b",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.02)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  {syncMessage.type === "success" ? <CheckCircle2 size={16} color="#16a34a" /> : <AlertCircle size={16} color="#dc2626" />}
+                  <span>{syncMessage.text}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSyncMessage(null)}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {/* TAB VIEW: DASHBOARD */}
+            {activeTab === "DASHBOARD" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
+                {/* Dashboard Hero Banner */}
+                <div
+                  style={{
+                    background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
+                    borderRadius: "20px",
+                    padding: "30px 34px",
+                    color: "#ffffff",
+                    boxShadow: "0 4px 20px rgba(15, 23, 42, 0.12)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "20px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "12px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#a5b4fc", marginBottom: "6px" }}>
+                      Performance Overview
+                    </div>
+                    <h2 style={{ margin: 0, fontSize: "26px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                      {getGreeting()} 👋
+                    </h2>
+                    <p style={{ margin: "8px 0 0 0", fontSize: "14px", color: "#94a3b8", maxWidth: "560px", lineHeight: 1.5 }}>
+                      Optimize store images and reduce page weight to accelerate storefront loading speeds and boost conversion rates.
+                    </p>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("FILES")}
+                      style={{
+                        background: "#4f46e5",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: "10px",
+                        padding: "11px 20px",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        boxShadow: "0 2px 8px rgba(79, 70, 229, 0.35)",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <Sparkles size={15} />
+                      <span>Optimize Images</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("ANALYTICS")}
+                      style={{
+                        background: "rgba(255, 255, 255, 0.1)",
+                        color: "#ffffff",
+                        border: "1px solid rgba(255, 255, 255, 0.2)",
+                        borderRadius: "10px",
+                        padding: "11px 20px",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <ChartNoAxesCombined size={15} />
+                      <span>View Analytics</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick Actions Row */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                    gap: "12px",
+                  }}
+                >
+                  {[
+                    { title: "Optimize Images", desc: "Select & compress files", icon: Images, tab: "FILES" as TabType },
+                    { title: "Optimization History", desc: "Audit logs & status", icon: HistoryIcon, tab: "HISTORY" as TabType },
+                    { title: "Analytics Overview", desc: "Storage & bandwidth saved", icon: ChartNoAxesCombined, tab: "ANALYTICS" as TabType },
+                    { title: "Compression Settings", desc: "Quality & auto-rules", icon: Settings2, tab: "SETTINGS" as TabType },
+                    { title: "Plans & Usage", desc: "Manage subscription limit", icon: CreditCard, tab: "BILLING" as TabType },
+                  ].map((act) => {
+                    const IconComp = act.icon;
+                    return (
+                      <div
+                        key={act.title}
+                        onClick={() => setActiveTab(act.tab)}
+                        style={{
+                          background: "#ffffff",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "14px",
+                          padding: "14px 16px",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "12px",
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
+                          transition: "all 0.15s ease",
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.borderColor = "#4f46e5";
+                          e.currentTarget.style.transform = "translateY(-1px)";
+                          e.currentTarget.style.boxShadow = "0 4px 12px rgba(79, 70, 229, 0.08)";
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.borderColor = "#e2e8f0";
+                          e.currentTarget.style.transform = "none";
+                          e.currentTarget.style.boxShadow = "0 1px 2px rgba(0,0,0,0.02)";
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: "38px",
+                            height: "38px",
+                            borderRadius: "10px",
+                            background: "#f1f5f9",
+                            color: "#4f46e5",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <IconComp size={18} />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>{act.title}</div>
+                          <div style={{ fontSize: "11px", color: "#64748b" }}>{act.desc}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* KPI Metric Cards */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+                  <MetricCard
+                    label="Total Images"
+                    value={totalImages}
+                    icon={<Images size={18} />}
+                    subtext={`Across ${totalProducts} products & store files`}
+                    tone="neutral"
+                  />
+
+                  <MetricCard
+                    label="Optimized Images"
+                    value={optimizedCount}
+                    icon={<ShieldCheck size={18} />}
+                    subtext={`${totalImages > 0 ? Math.round((optimizedCount / totalImages) * 100) : 0}% store catalog compressed`}
+                    tone="success"
+                  />
+
+                  <MetricCard
+                    label="Storage Saved"
+                    value={liveSpaceSavedText}
+                    icon={<HardDrive size={18} />}
+                    subtext="Bandwidth & CDN disk reduction"
+                    tone="primary"
+                  />
+
+                  <MetricCard
+                    label="Average SEO Score"
+                    value={`${averageSeoScore}/100`}
+                    icon={<TrendingUp size={18} />}
+                    subtext={missingAltCount > 0 ? `${missingAltCount} missing alt tags` : "All alt tags populated"}
+                    tone={averageSeoScore >= 80 ? "success" : averageSeoScore >= 50 ? "warning" : "danger"}
+                  />
+                </div>
+
+                {/* Optimization Queue Live Status Card */}
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "16px",
+                    padding: "20px 22px",
+                    boxShadow: "0 1px 3px rgba(0,0,0,0.02)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <div
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          borderRadius: "10px",
+                          background: "#eef2ff",
+                          color: "#4f46e5",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Zap size={18} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+                          Live Optimization Queue
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#64748b" }}>
+                          Background worker processing pipeline
+                        </div>
+                      </div>
+                    </div>
+                    {isQueueActive && (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          background: "#eff6ff",
+                          color: "#1d4ed8",
+                          border: "1px solid #bfdbfe",
+                          padding: "4px 10px",
+                          borderRadius: "9999px",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                        }}
+                      >
+                        <Loader2 size={12} className="animate-spin" />
+                        Worker Active
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "12px" }}>
+                    <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "12px", padding: "14px 16px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", fontWeight: 700, color: "#92400e", textTransform: "uppercase" }}>
+                        <Clock size={12} />
+                        <span>Pending</span>
+                      </div>
+                      <div style={{ fontSize: "22px", fontWeight: 800, color: "#78350f", marginTop: "4px" }}>
+                        {queueStatsState?.pending ?? 0}
+                      </div>
+                    </div>
+
+                    <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "12px", padding: "14px 16px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", fontWeight: 700, color: "#1e40af", textTransform: "uppercase" }}>
+                        <Loader2 size={12} className={isQueueActive ? "animate-spin" : ""} />
+                        <span>Processing</span>
+                      </div>
+                      <div style={{ fontSize: "22px", fontWeight: 800, color: "#1d4ed8", marginTop: "4px" }}>
+                        {queueStatsState?.processing ?? 0}
+                      </div>
+                    </div>
+
+                    <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "12px", padding: "14px 16px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", fontWeight: 700, color: "#166534", textTransform: "uppercase" }}>
+                        <CheckCircle2 size={12} />
+                        <span>Completed</span>
+                      </div>
+                      <div style={{ fontSize: "22px", fontWeight: 800, color: "#15803d", marginTop: "4px" }}>
+                        {queueStatsState?.completed ?? 0}
+                      </div>
+                    </div>
+
+                    <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "12px", padding: "14px 16px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", fontWeight: 700, color: "#991b1b", textTransform: "uppercase" }}>
+                        <AlertCircle size={12} />
+                        <span>Failed</span>
+                      </div>
+                      <div style={{ fontSize: "22px", fontWeight: 800, color: "#b91c1c", marginTop: "4px" }}>
+                        {queueStatsState?.failed ?? 0}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Analytics Overview embedded in Dashboard */}
+                <AnalyticsDashboard
+                  initialAnalytics={loaderData.analytics || null}
+                  shopDomain={shopDomain}
+                  isQueueRunning={isQueueActive}
+                />
+              </div>
+            )}
+
+            {/* TAB VIEW: FILES */}
+            {activeTab === "FILES" && (
+              <ShopifyFilesGrid
+                files={files}
+                filesError={loaderData.filesError ?? null}
+                shopDomain={shopDomain}
+                optimizationsMap={optimizationsMap}
+                onOptimizationSuccess={handleOptimizationSuccess}
+                onAltTextUpdated={(fileId, newAlt) => {
+                  setFiles((prev) =>
+                    prev.map((f) => (f.id === fileId ? { ...f, alt: newAlt } : f))
+                  );
+                }}
+                format={settings.outputFormat}
+                quality={settings.quality}
+              />
+            )}
+
+            {/* TAB VIEW: HISTORY */}
+            {activeTab === "HISTORY" && (
+              <OptimizationHistoryTable
+                history={history}
+                onRetry={handleRetryHistoryItem}
+              />
+            )}
+
+            {/* TAB VIEW: ANALYTICS */}
+            {activeTab === "ANALYTICS" && (
+              <AnalyticsDashboard
+                initialAnalytics={loaderData.analytics || null}
+                shopDomain={shopDomain}
+                isQueueRunning={isQueueActive}
+              />
+            )}
+
+            {/* TAB VIEW: BILLING */}
+            {activeTab === "BILLING" && loaderData.usage && (
+              <BillingCard
+                usage={loaderData.usage}
+                shopDomain={shopDomain}
+                onPlanChanged={() => revalidator.revalidate()}
+              />
+            )}
+
+            {/* TAB VIEW: SETTINGS */}
+            {activeTab === "SETTINGS" && (
+              <OptimizationSettingsCard
+                settings={settings}
+                onChange={setSettings}
+              />
+            )}
+          </main>
         </div>
-
-        {/* Tab 1: Shopify Files Grid */}
-        {activeTab === "FILES" && (
-          <ShopifyFilesGrid
-            files={files}
-            filesError={loaderData.filesError ?? null}
-            shopDomain={shopDomain}
-            optimizationsMap={optimizationsMap}
-            onOptimizationSuccess={handleOptimizationSuccess}
-            onAltTextUpdated={(fileId, newAlt) => {
-              setFiles((prev) =>
-                prev.map((f) => (f.id === fileId ? { ...f, alt: newAlt } : f))
-              );
-            }}
-            format={settings.outputFormat}
-            quality={settings.quality}
-          />
-        )}
-
-        {/* Tab 2: Optimization History Table */}
-        {activeTab === "HISTORY" && (
-          <OptimizationHistoryTable
-            history={history}
-            onRetry={handleRetryHistoryItem}
-          />
-        )}
-
-        {/* Tab 3: Optimization Settings Card */}
-        {activeTab === "SETTINGS" && (
-          <OptimizationSettingsCard
-            settings={settings}
-            onChange={setSettings}
-          />
-        )}
       </div>
+
+      {/* Global Help Modal */}
+      <HelpModal
+        isOpen={isHelpModalOpen}
+        onClose={() => setIsHelpModalOpen(false)}
+      />
     </div>
   );
 }

@@ -1,0 +1,280 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  userId              BigInt?
+
+  @@index([shop])
+}
+
+model Shop {
+  id               String            @id @default(cuid())
+  shopifyDomain    String            @unique
+  shopifyShopId    String?           @unique
+  name             String?
+  email            String?
+  currencyCode     String?
+  timezone         String?
+  installed        Boolean           @default(true)
+  installedAt      DateTime          @default(now())
+  uninstalledAt    DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  images           Image[]
+  optimizationJobs OptimizationJob[]
+  products         Product[]
+  settings         ShopSettings?
+  subscription     Subscription?
+
+  @@index([shopifyDomain])
+}
+
+model Product {
+  id               String            @id @default(cuid())
+  shopId           String
+  shopifyProductId String
+  title            String
+  handle           String?
+  status           String?
+  vendor           String?
+  productType      String?
+  lastSyncedAt     DateTime?
+  imageCount       Int               @default(0)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  images           Image[]
+  optimizationJobs OptimizationJob[]
+  shop             Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, shopifyProductId])
+  @@index([shopId])
+  @@index([shopifyProductId])
+}
+
+model Image {
+  id                 String            @id @default(cuid())
+  shopId             String
+  productId          String
+  shopifyImageId     String
+  shopifyMediaId     String?
+  originalUrl        String
+  originalFileName   String?
+  originalFormat     String?
+  originalWidth      Int?
+  originalHeight     Int?
+  originalSizeBytes  Int?
+  optimizedUrl       String?
+  optimizedFileName  String?
+  optimizedFormat    String?
+  optimizedWidth     Int?
+  optimizedHeight    Int?
+  optimizedSizeBytes Int?
+  compressionPercent Float?
+  savedBytes         Int?
+  status             ImageStatus       @default(PENDING)
+  optimizedAt        DateTime?
+  lastError          String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  product            Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop               Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  optimizationJobs   OptimizationJob[]
+
+  @@unique([shopId, shopifyImageId])
+  @@index([shopId])
+  @@index([productId])
+  @@index([status])
+  @@index([shopId, status])
+  @@index([shopId, createdAt])
+}
+
+model OptimizationJob {
+  id                 String    @id @default(cuid())
+  shopId             String
+  productId          String
+  imageId            String
+  status             JobStatus @default(PENDING)
+  targetFormat       String?
+  quality            Int?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  originalSizeBytes  Int?
+  optimizedSizeBytes Int?
+  savedBytes         Int?
+  compressionPercent Float?
+  errorMessage       String?
+  retryCount         Int       @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  image              Image     @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  product            Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop               Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([productId])
+  @@index([imageId])
+  @@index([status])
+  @@index([shopId, status])
+  @@index([shopId, imageId])
+  @@index([shopId, createdAt])
+  @@index([shopId, completedAt])
+}
+
+model ShopSettings {
+  id                 String   @id @default(cuid())
+  shopId             String   @unique
+  autoOptimize       Boolean  @default(false)
+  enableWebP         Boolean  @default(true)
+  enableAvif         Boolean  @default(false)
+  compressionQuality Int      @default(80)
+  enableResize       Boolean  @default(false)
+  maxWidth           Int?
+  maxHeight          Int?
+  enableAiAltText    Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  shop               Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+enum ImageStatus {
+  PENDING
+  PROCESSING
+  OPTIMIZED
+  FAILED
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model ImageOptimization {
+  id                String                   @id @default(cuid())
+  shop              String
+  fileId            String
+  originalFileName  String?
+  optimizedFileName String?
+  originalUrl       String
+  optimizedUrl      String?
+  originalSize      Int
+  optimizedSize     Int
+  savedBytes        Int
+  savedPercentage   Float
+  originalFormat    String?
+  optimizedFormat   String?
+  originalWidth     Int?
+  originalHeight    Int?
+  optimizedWidth    Int?
+  optimizedHeight   Int?
+  status            OptimizationRecordStatus @default(COMPLETED)
+  errorMessage      String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  @@unique([shop, fileId])
+  @@index([shop])
+  @@index([fileId])
+  @@index([shop, status])
+  @@index([shop, createdAt])
+  @@index([shop, updatedAt])
+}
+
+model OptimizationSettings {
+  id                 String   @id @default(cuid())
+  shop               String   @unique
+  outputFormat       String   @default("webp")
+  compressionQuality Int      @default(80)
+  preserveDimensions Boolean  @default(true)
+  skipLargerFiles    Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([shop])
+}
+
+enum OptimizationRecordStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  RESTORED
+  SKIPPED
+}
+
+model ImageAltTextHistory {
+  id              String   @id @default(cuid())
+  shop            String
+  fileId          String
+  previousAltText String?
+  newAltText      String
+  source          String   @default("MANUAL")
+  createdAt       DateTime @default(now())
+
+  @@index([shop])
+  @@index([fileId])
+}
+
+model Subscription {
+  id                    String             @id @default(cuid())
+  shopId                String             @unique
+  shop                  Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shopifySubscriptionId String?            @unique
+  plan                  PlanTier           @default(FREE)
+  status                SubscriptionStatus @default(ACTIVE)
+  billingInterval       String             @default("EVERY_30_DAYS")
+  price                 Float              @default(0.0)
+  currency              String             @default("USD")
+  currentPeriodEnd      DateTime?
+  activatedAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  @@index([shopId])
+  @@index([status])
+  @@index([plan])
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  GROWTH
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  DECLINED
+  FROZEN
+}

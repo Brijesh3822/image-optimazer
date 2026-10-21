@@ -1,6 +1,9 @@
 import React, { useState, useMemo } from "react";
 import { formatBytes, formatDate } from "../utils/formatters";
 import { OptimizationDetailsModal } from "./OptimizationDetailsModal";
+import { Search, RotateCcw, Eye, ChevronLeft, ChevronRight, History, X } from "./ui/Icons";
+import { StatusBadge } from "./ui/StatusBadge";
+import { Button } from "./ui/Button";
 
 export interface HistoryRecord {
   id: string;
@@ -91,10 +94,10 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
     <div
       style={{
         background: "#ffffff",
-        border: "1px solid #e5e7eb",
+        border: "1px solid #e2e8f0",
         borderRadius: "16px",
-        padding: "20px",
-        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.03)",
+        padding: "20px 22px",
+        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.02)",
       }}
     >
       {/* Header with Title and Search/Filters */}
@@ -108,39 +111,100 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
           marginBottom: "18px",
         }}
       >
-        <div>
-          <div style={{ fontSize: "18px", fontWeight: 800, color: "#111827" }}>
-            Optimization History
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div
+            style={{
+              width: "36px",
+              height: "36px",
+              borderRadius: "10px",
+              background: "#eef2ff",
+              color: "#4f46e5",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <History size={18} />
           </div>
-          <div style={{ fontSize: "12px", color: "#6b7280", marginTop: "2px" }}>
-            {history.length} {history.length === 1 ? "record" : "records"} recorded
+          <div>
+            <div style={{ fontSize: "16px", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.01em" }}>
+              Optimization History
+            </div>
+            <div style={{ fontSize: "12px", color: "#64748b" }}>
+              {history.length} {history.length === 1 ? "audit log record" : "audit log records"} recorded
+            </div>
           </div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           {/* Search Box */}
-          <input
-            type="text"
-            placeholder="Search files or file IDs..."
-            value={searchTerm}
-            onChange={handleSearchChange}
-            style={{
-              padding: "8px 14px",
-              borderRadius: "8px",
-              border: "1px solid #d1d5db",
-              fontSize: "13px",
-              outline: "none",
-              minWidth: "220px",
-            }}
-          />
+          <div style={{ position: "relative", minWidth: "220px" }}>
+            <Search
+              size={14}
+              color="#94a3b8"
+              style={{
+                position: "absolute",
+                left: "11px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                pointerEvents: "none",
+              }}
+            />
+            <input
+              type="text"
+              placeholder="Search by filename or ID..."
+              value={searchTerm}
+              onChange={handleSearchChange}
+              style={{
+                width: "100%",
+                padding: "8px 28px 8px 32px",
+                borderRadius: "10px",
+                border: "1px solid #cbd5e1",
+                fontSize: "12px",
+                outline: "none",
+                background: "#f8fafc",
+                color: "#0f172a",
+                boxSizing: "border-box",
+                transition: "border-color 0.15s ease",
+              }}
+              onFocus={(e) => (e.currentTarget.style.borderColor = "#4f46e5")}
+              onBlur={(e) => (e.currentTarget.style.borderColor = "#cbd5e1")}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm("");
+                  setCurrentPage(1);
+                }}
+                style={{
+                  position: "absolute",
+                  right: "8px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  color: "#94a3b8",
+                  padding: "2px",
+                  display: "flex",
+                  alignItems: "center",
+                }}
+                aria-label="Clear search"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
 
           {/* Filter Tabs with Dynamic Counts */}
           <div
             style={{
               display: "flex",
-              background: "#f3f4f6",
+              background: "#f1f5f9",
               padding: "3px",
-              borderRadius: "8px",
+              borderRadius: "9999px",
               gap: "2px",
             }}
           >
@@ -157,26 +221,27 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                   type="button"
                   onClick={() => handleFilterChange(tab.id as any)}
                   style={{
-                    padding: "6px 12px",
-                    borderRadius: "6px",
+                    padding: "5px 12px",
+                    borderRadius: "9999px",
                     border: "none",
                     background: isActive ? "#ffffff" : "transparent",
-                    color: isActive ? "#111827" : "#6b7280",
+                    color: isActive ? "#0f172a" : "#64748b",
                     fontWeight: isActive ? 700 : 500,
                     fontSize: "12px",
                     cursor: "pointer",
-                    boxShadow: isActive ? "0 1px 3px rgba(0, 0, 0, 0.1)" : "none",
+                    boxShadow: isActive ? "0 1px 3px rgba(0, 0, 0, 0.08)" : "none",
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "6px",
+                    transition: "all 0.15s ease",
                   }}
                 >
                   <span>{tab.label}</span>
                   <span
                     style={{
-                      background: isActive ? "#e2e8f0" : "#e5e7eb",
-                      color: "#475569",
-                      padding: "1px 5px",
+                      background: isActive ? "#e0e7ff" : "#e2e8f0",
+                      color: isActive ? "#3730a3" : "#64748b",
+                      padding: "1px 6px",
                       borderRadius: "999px",
                       fontSize: "10px",
                       fontWeight: 700,
@@ -195,24 +260,25 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
       {filteredHistory.length === 0 ? (
         <div
           style={{
-            border: "1px dashed #d1d5db",
-            borderRadius: "12px",
-            padding: "36px 20px",
+            border: "1px dashed #cbd5e1",
+            borderRadius: "14px",
+            padding: "40px 20px",
             textAlign: "center",
-            color: "#6b7280",
-            fontSize: "14px",
+            color: "#64748b",
+            fontSize: "13px",
+            background: "#f8fafc",
           }}
         >
           {history.length === 0
-            ? "No optimization history yet. Optimize files to view past history."
+            ? "No optimization history yet. Compress images to view history logs."
             : statusFilter === "FAILED"
-              ? "No failed optimizations."
-              : statusFilter === "SKIPPED"
-                ? "No skipped optimizations."
-                : `No optimizations match "${searchTerm}".`}
+            ? "No failed optimizations found."
+            : statusFilter === "SKIPPED"
+            ? "No skipped optimizations found."
+            : `No records match "${searchTerm}".`}
         </div>
       ) : (
-        <div style={{ overflowX: "auto" }}>
+        <div style={{ overflowX: "auto", borderRadius: "10px", border: "1px solid #f1f5f9" }}>
           <table
             style={{
               width: "100%",
@@ -224,7 +290,8 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
             <thead>
               <tr
                 style={{
-                  borderBottom: "2px solid #f1f5f9",
+                  background: "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
                   color: "#64748b",
                   textTransform: "uppercase",
                   fontSize: "11px",
@@ -232,21 +299,21 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                   letterSpacing: "0.05em",
                 }}
               >
-                <th style={{ padding: "12px 10px" }}>File</th>
-                <th style={{ padding: "12px 10px" }}>Status</th>
-                <th style={{ padding: "12px 10px" }}>Original Size</th>
-                <th style={{ padding: "12px 10px" }}>Optimized Size</th>
-                <th style={{ padding: "12px 10px" }}>Saved</th>
-                <th style={{ padding: "12px 10px" }}>Format</th>
-                <th style={{ padding: "12px 10px" }}>Optimized At</th>
-                <th style={{ padding: "12px 10px", textAlign: "right" }}>Actions</th>
+                <th style={{ padding: "12px 14px" }}>File</th>
+                <th style={{ padding: "12px 14px" }}>Status</th>
+                <th style={{ padding: "12px 14px" }}>Original</th>
+                <th style={{ padding: "12px 14px" }}>Optimized</th>
+                <th style={{ padding: "12px 14px" }}>Saved</th>
+                <th style={{ padding: "12px 14px" }}>Format</th>
+                <th style={{ padding: "12px 14px" }}>Date</th>
+                <th style={{ padding: "12px 14px", textAlign: "right" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {paginatedItems.map((item) => {
                 const isSuccess = item.status === "COMPLETED";
                 const isSkipped = item.status === "RESTORED" || (item.errorMessage && item.errorMessage.includes("larger"));
-                const displayStatus = isSuccess ? "OPTIMIZED" : isSkipped ? "SKIPPED" : "FAILED";
+                const displayStatus = isSuccess ? "COMPLETED" : isSkipped ? "WARNING" : "FAILED";
                 const dateStr = formatDate(item.updatedAt || item.createdAt);
 
                 return (
@@ -256,9 +323,11 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                       borderBottom: "1px solid #f1f5f9",
                       transition: "background 0.15s ease",
                     }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "#f8fafc")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                   >
                     {/* File Thumbnail & Name */}
-                    <td style={{ padding: "12px 10px" }}>
+                    <td style={{ padding: "12px 14px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                         {item.optimizedUrl || item.originalUrl ? (
                           <img
@@ -267,9 +336,10 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                             style={{
                               width: "38px",
                               height: "38px",
-                              borderRadius: "6px",
+                              borderRadius: "8px",
                               objectFit: "cover",
                               background: "#f1f5f9",
+                              border: "1px solid #e2e8f0",
                             }}
                           />
                         ) : (
@@ -277,8 +347,8 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                             style={{
                               width: "38px",
                               height: "38px",
-                              borderRadius: "6px",
-                              background: "#e2e8f0",
+                              borderRadius: "8px",
+                              background: "#f1f5f9",
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
@@ -294,7 +364,7 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                           <div
                             style={{
                               fontWeight: 700,
-                              color: "#111827",
+                              color: "#0f172a",
                               maxWidth: "200px",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
@@ -322,37 +392,26 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                     </td>
 
                     {/* Status Badge */}
-                    <td style={{ padding: "12px 10px" }}>
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          background: isSuccess ? "#dcfce7" : isSkipped ? "#fef3c7" : "#fee2e2",
-                          color: isSuccess ? "#15803d" : isSkipped ? "#b45309" : "#b91c1c",
-                          padding: "3px 8px",
-                          borderRadius: "999px",
-                          fontSize: "11px",
-                          fontWeight: 800,
-                        }}
-                      >
-                        {isSuccess ? "✓ " : isSkipped ? "⏸ " : "✕ "}
-                        {displayStatus}
-                      </span>
+                    <td style={{ padding: "12px 14px" }}>
+                      <StatusBadge
+                        status={displayStatus}
+                        label={isSuccess ? "Optimized" : isSkipped ? "Skipped" : "Failed"}
+                        size="sm"
+                      />
                     </td>
 
                     {/* Original Size */}
-                    <td style={{ padding: "12px 10px", color: "#475569" }}>
+                    <td style={{ padding: "12px 14px", color: "#64748b", fontWeight: 500 }}>
                       {formatBytes(item.originalSize)}
                     </td>
 
                     {/* Optimized Size */}
-                    <td style={{ padding: "12px 10px", color: isSuccess ? "#047857" : "#475569", fontWeight: isSuccess ? 700 : 400 }}>
+                    <td style={{ padding: "12px 14px", color: isSuccess ? "#15803d" : "#64748b", fontWeight: isSuccess ? 700 : 500 }}>
                       {isSuccess ? formatBytes(item.optimizedSize) : "—"}
                     </td>
 
                     {/* Space Saved */}
-                    <td style={{ padding: "12px 10px" }}>
+                    <td style={{ padding: "12px 14px" }}>
                       {isSuccess && item.savedBytes > 0 ? (
                         <span style={{ color: "#15803d", fontWeight: 700 }}>
                           {formatBytes(item.savedBytes)} ({item.savedPercentage}%)
@@ -363,12 +422,12 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                     </td>
 
                     {/* Format */}
-                    <td style={{ padding: "12px 10px" }}>
+                    <td style={{ padding: "12px 14px" }}>
                       <span
                         style={{
                           background: "#f1f5f9",
                           color: "#334155",
-                          padding: "3px 7px",
+                          padding: "2px 7px",
                           borderRadius: "4px",
                           fontSize: "11px",
                           fontWeight: 700,
@@ -380,47 +439,31 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                     </td>
 
                     {/* Date */}
-                    <td style={{ padding: "12px 10px", color: "#64748b", fontSize: "12px" }}>
+                    <td style={{ padding: "12px 14px", color: "#64748b", fontSize: "12px" }}>
                       {dateStr}
                     </td>
 
                     {/* Actions: View & Re-optimize */}
-                    <td style={{ padding: "12px 10px", textAlign: "right" }}>
+                    <td style={{ padding: "12px 14px", textAlign: "right" }}>
                       <div style={{ display: "inline-flex", gap: "6px" }}>
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon={<Eye size={12} />}
                           onClick={() => setSelectedRecordForDetails(item)}
-                          style={{
-                            background: "#f1f5f9",
-                            color: "#1e293b",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: "6px",
-                            padding: "4px 10px",
-                            fontSize: "11px",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
                         >
                           View
-                        </button>
+                        </Button>
 
                         {onRetry && (
-                          <button
-                            type="button"
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            icon={<RotateCcw size={12} />}
                             onClick={() => onRetry(item)}
-                            style={{
-                              background: "#047857",
-                              color: "#ffffff",
-                              border: "none",
-                              borderRadius: "6px",
-                              padding: "4px 10px",
-                              fontSize: "11px",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
                           >
                             {isSuccess ? "Re-optimize" : "Retry"}
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </td>
@@ -442,6 +485,8 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
             marginTop: "16px",
             paddingTop: "14px",
             borderTop: "1px solid #f1f5f9",
+            flexWrap: "wrap",
+            gap: "10px",
           }}
         >
           <div style={{ fontSize: "12px", color: "#64748b" }}>
@@ -450,23 +495,15 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
           </div>
 
           <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-            <button
-              type="button"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<ChevronLeft size={13} />}
               disabled={validCurrentPage === 1}
-              style={{
-                padding: "6px 12px",
-                borderRadius: "6px",
-                border: "1px solid #d1d5db",
-                background: validCurrentPage === 1 ? "#f3f4f6" : "#ffffff",
-                color: validCurrentPage === 1 ? "#9ca3af" : "#1f2937",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: validCurrentPage === 1 ? "not-allowed" : "pointer",
-              }}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             >
               Previous
-            </button>
+            </Button>
 
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
               <button
@@ -476,36 +513,29 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                 style={{
                   width: "30px",
                   height: "30px",
-                  borderRadius: "6px",
+                  borderRadius: "8px",
                   border: "none",
-                  background: pageNum === validCurrentPage ? "#047857" : "#ffffff",
-                  color: pageNum === validCurrentPage ? "#ffffff" : "#4b5563",
+                  background: pageNum === validCurrentPage ? "#4f46e5" : "#f1f5f9",
+                  color: pageNum === validCurrentPage ? "#ffffff" : "#475569",
                   fontSize: "12px",
                   fontWeight: 700,
                   cursor: "pointer",
+                  transition: "all 0.15s ease",
                 }}
               >
                 {pageNum}
               </button>
             ))}
 
-            <button
-              type="button"
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={validCurrentPage === totalPages}
-              style={{
-                padding: "6px 12px",
-                borderRadius: "6px",
-                border: "1px solid #d1d5db",
-                background: validCurrentPage === totalPages ? "#f3f4f6" : "#ffffff",
-                color: validCurrentPage === totalPages ? "#9ca3af" : "#1f2937",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: validCurrentPage === totalPages ? "not-allowed" : "pointer",
-              }}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
             >
-              Next
-            </button>
+              <span>Next</span>
+              <ChevronRight size={13} />
+            </Button>
           </div>
         </div>
       )}

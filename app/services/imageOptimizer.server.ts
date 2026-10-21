@@ -1,5 +1,9 @@
 import sharp, { type Metadata } from "sharp";
 import path from "node:path";
+import {
+  validateSafeDownloadUrl,
+  validateImageDimensions,
+} from "../utils/security.server";
 
 export const SUPPORTED_FORMATS = ["jpeg", "jpg", "png", "webp", "avif"] as const;
 export type SupportedImageFormat = (typeof SUPPORTED_FORMATS)[number];
@@ -65,7 +69,7 @@ export type OptimizeImageResult =
   | OptimizeImageFailureResult;
 
 /**
- * Checks if the given format is in our supported list (jpeg, jpg, png, webp).
+ * Checks if the given format is in our supported list (jpeg, jpg, png, webp, avif).
  */
 export function isSupportedImageFormat(format?: string | null): boolean {
   if (!format) return false;
@@ -87,22 +91,18 @@ export function getOptimizedFileName(
 }
 
 /**
- * Downloads an image from a URL with timeout and size validation.
+ * Downloads an image from a URL with timeout, SSRF validation, and size validation.
  */
 export async function downloadImage(
   url: string,
   timeoutMs: number = DEFAULT_OPTIMIZER_CONFIG.downloadTimeoutMs
 ): Promise<Buffer> {
-  // Validate URL format
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-      throw new Error("Invalid URL protocol. Only HTTP and HTTPS are supported.");
-    }
-  } catch (err) {
-    throw new Error(`Invalid image URL: ${url}`);
+  // 1. SSRF Validation
+  const ssrfCheck = validateSafeDownloadUrl(url);
+  if (!ssrfCheck.valid || !ssrfCheck.parsedUrl) {
+    throw new Error(ssrfCheck.error || `Invalid or unsafe image URL: ${url}`);
   }
+  const parsedUrl = ssrfCheck.parsedUrl;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -210,7 +210,7 @@ export async function optimizeBuffer(
   if (!isSupportedImageFormat(originalFormat)) {
     return {
       success: false,
-      error: `Unsupported image format '${originalFormat}'. Supported formats: JPEG, PNG, WEBP.`,
+      error: `Unsupported image format '${originalFormat}'. Supported formats: JPEG, PNG, WEBP, AVIF.`,
       originalFileName: fileName,
       originalSize,
       originalWidth,
@@ -219,10 +219,12 @@ export async function optimizeBuffer(
     };
   }
 
-  if (originalWidth <= 0 || originalHeight <= 0) {
+  // Decompression bomb & dimension validation
+  const dimensionCheck = validateImageDimensions(originalWidth, originalHeight);
+  if (!dimensionCheck.valid) {
     return {
       success: false,
-      error: `Invalid image dimensions (${originalWidth}x${originalHeight}).`,
+      error: dimensionCheck.error || `Invalid image dimensions (${originalWidth}x${originalHeight}).`,
       originalFileName: fileName,
       originalSize,
       originalWidth,

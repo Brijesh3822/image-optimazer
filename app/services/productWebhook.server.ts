@@ -1,6 +1,7 @@
 import prisma from "../db.server";
 import { triggerOptimizationQueue } from "./queue.server";
 import { unauthenticated } from "../shopify.server";
+import { canUseAutomaticOptimization, getMonthlyUsage } from "./billing.server";
 import path from "node:path";
 
 export interface ProductWebhookInput {
@@ -234,7 +235,7 @@ async function fetchProductMediaFromAdmin(
  * Idempotent, safe against duplicates, and respects ShopSettings.autoOptimize.
  */
 export async function handleProductWebhook(input: ProductWebhookInput): Promise<ProductWebhookResult> {
-  const { shop, topic, payload, admin } = input;
+  const { shop, payload, admin } = input;
 
   if (!shop || typeof shop !== "string") {
     console.warn("[AUTO-OPTIMIZE] Invalid webhook: missing shop domain");
@@ -372,10 +373,27 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
       },
     });
 
-    // 5. Synchronize Images and create OptimizationJobs
+    // 5. Check Plan Permission and Usage Limits for Automatic Optimization
+    const isAutoAllowed = await canUseAutomaticOptimization(shop);
+    if (!isAutoAllowed) {
+      console.log(`[BILLING] Automatic optimization skipped for ${shop}: Feature not included in current plan.`);
+      return { success: true, skipped: true, reason: "auto_optimize_plan_restricted", jobsCreated: 0 };
+    }
+
+    const usage = await getMonthlyUsage(shop);
+    if (usage.remaining <= 0) {
+      console.log(`[BILLING] Automatic optimization skipped for ${shop}: Monthly limit reached (${usage.used}/${usage.limit}).`);
+      return { success: true, skipped: true, reason: "monthly_limit_reached", jobsCreated: 0 };
+    }
+
+    // 6. Synchronize Images and create OptimizationJobs (up to remaining limit)
     let jobsCreated = 0;
 
     for (const detected of detectedImages) {
+      if (jobsCreated >= usage.remaining) {
+        console.log(`[BILLING] Auto-optimization capped by remaining monthly limit (${usage.remaining}).`);
+        break;
+      }
       const { shopifyImageId, shopifyMediaId, imageUrl } = detected;
       if (!shopifyImageId || !imageUrl) continue;
 

@@ -1,10 +1,87 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import type { OptimizationSettings } from "../services/settings.server";
+import { Button } from "./ui/Button";
+import {
+  Sliders,
+  Sparkles,
+  Zap,
+  ShieldCheck,
+  RotateCcw,
+  Check,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Layers,
+  Gauge,
+  FileCode,
+} from "./ui/Icons";
+
+const DEFAULT_SETTINGS: OptimizationSettings = {
+  outputFormat: "webp",
+  quality: 80,
+  skipLargerFiles: true,
+  preserveDimensions: true,
+  autoOptimize: false,
+};
 
 interface OptimizationSettingsCardProps {
   settings: OptimizationSettings;
   onChange: (newSettings: OptimizationSettings) => void;
 }
+
+interface PresetOption {
+  id: string;
+  name: string;
+  description: string;
+  format: "webp" | "avif" | "original";
+  quality: number;
+  preserveDimensions: boolean;
+  badge: string;
+  icon: React.FC<{ size?: number | string; className?: string; color?: string }>;
+}
+
+const PRESETS: PresetOption[] = [
+  {
+    id: "balanced",
+    name: "Balanced",
+    description: "Optimal balance between small file size and crisp visual fidelity.",
+    format: "webp",
+    quality: 80,
+    preserveDimensions: true,
+    badge: "Recommended",
+    icon: Sparkles,
+  },
+  {
+    id: "performance",
+    name: "Performance",
+    description: "Aggressive WebP compression for lightning fast store speed.",
+    format: "webp",
+    quality: 75,
+    preserveDimensions: true,
+    badge: "Fastest WebP",
+    icon: Zap,
+  },
+  {
+    id: "max_compression",
+    name: "Maximum Compression",
+    description: "Next-gen AVIF compression for highest byte reduction.",
+    format: "avif",
+    quality: 70,
+    preserveDimensions: true,
+    badge: "Next-Gen AVIF",
+    icon: Gauge,
+  },
+  {
+    id: "original",
+    name: "Original Format",
+    description: "Preserves native format (PNG/JPEG) with lossless optimization.",
+    format: "original",
+    quality: 85,
+    preserveDimensions: true,
+    badge: "Lossless",
+    icon: FileCode,
+  },
+];
 
 export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> = ({
   settings,
@@ -13,6 +90,31 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
   const [localSettings, setLocalSettings] = useState<OptimizationSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Determine which preset matches current settings (if any)
+  const currentPresetId = useMemo(() => {
+    const match = PRESETS.find(
+      (p) =>
+        p.format === localSettings.outputFormat &&
+        p.quality === localSettings.quality &&
+        p.preserveDimensions === localSettings.preserveDimensions
+    );
+    return match ? match.id : "custom";
+  }, [localSettings]);
+
+  const handleApplyPreset = (preset: PresetOption) => {
+    setLocalSettings((prev) => ({
+      ...prev,
+      outputFormat: preset.format,
+      quality: preset.quality,
+      preserveDimensions: preset.preserveDimensions,
+    }));
+  };
+
+  const handleResetDefaults = () => {
+    setLocalSettings(DEFAULT_SETTINGS);
+    handleSave(DEFAULT_SETTINGS);
+  };
 
   const handleSave = async (settingsOverride?: OptimizationSettings) => {
     const toSave = settingsOverride || localSettings;
@@ -31,7 +133,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
       if (data.success && data.settings) {
         onChange(data.settings);
         setLocalSettings(data.settings);
-        setMessage({ type: "success", text: "✓ Settings saved successfully" });
+        setMessage({ type: "success", text: "Settings saved successfully." });
       } else {
         setMessage({ type: "error", text: data.error || "Unable to save settings." });
       }
@@ -46,30 +148,50 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
     <div
       style={{
         background: "#ffffff",
-        border: "1px solid #e5e7eb",
+        border: "1px solid #e2e8f0",
         borderRadius: "16px",
         padding: "24px",
-        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.03)",
-        maxWidth: "720px",
+        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+        maxWidth: "840px",
       }}
     >
-      <div style={{ marginBottom: "20px" }}>
-        <div style={{ fontSize: "18px", fontWeight: 800, color: "#111827" }}>
-          Optimization Settings
+      {/* Header */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", marginBottom: "24px" }}>
+        <div
+          style={{
+            width: "40px",
+            height: "40px",
+            borderRadius: "10px",
+            background: "#ecfdf5",
+            color: "#047857",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <Sliders size={20} />
         </div>
-        <div style={{ fontSize: "13px", color: "#6b7280", marginTop: "4px" }}>
-          Configure image compression, format conversion, and dimension rules applied across your store.
+        <div>
+          <div style={{ fontSize: "18px", fontWeight: 800, color: "#0f172a" }}>
+            Optimization Settings
+          </div>
+          <div style={{ fontSize: "13px", color: "#64748b", marginTop: "2px" }}>
+            Configure compression quality, target formats, dimension preservation, and automatic store webhooks.
+          </div>
         </div>
       </div>
 
+      {/* Message Toast */}
       {message && (
         <div
+          role="alert"
           style={{
             marginBottom: "20px",
             padding: "12px 16px",
             borderRadius: "10px",
             fontSize: "13px",
-            fontWeight: 700,
+            fontWeight: 600,
             background: message.type === "success" ? "#f0fdf4" : "#fef2f2",
             border: message.type === "success" ? "1px solid #bbf7d0" : "1px solid #fecaca",
             color: message.type === "success" ? "#15803d" : "#991b1b",
@@ -78,28 +200,110 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             justifyContent: "space-between",
           }}
         >
-          <span>{message.text}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            {message.type === "success" ? (
+              <CheckCircle2 size={16} color="#15803d" />
+            ) : (
+              <AlertCircle size={16} color="#991b1b" />
+            )}
+            <span>{message.text}</span>
+          </div>
           <button
             type="button"
             onClick={() => setMessage(null)}
-            style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" }}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              display: "flex",
+              alignItems: "center",
+              padding: "2px",
+            }}
           >
-            ✕
+            <X size={14} />
           </button>
         </div>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
-        {/* Output Format */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+        {/* Section 1: Optimization Presets */}
         <div>
-          <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#374151", marginBottom: "8px" }}>
-            Output Format
-          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
+            <Sparkles size={16} color="#047857" />
+            <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+              Optimization Presets
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
+            {PRESETS.map((p) => {
+              const isSelected = currentPresetId === p.id;
+              const IconComponent = p.icon;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => handleApplyPreset(p)}
+                  style={{
+                    border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
+                    background: isSelected ? "#f0fdf4" : "#ffffff",
+                    borderRadius: "12px",
+                    padding: "14px",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    boxShadow: isSelected ? "0 2px 6px rgba(4, 120, 87, 0.12)" : "none",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                        <IconComponent size={14} color={isSelected ? "#047857" : "#64748b"} />
+                        <span style={{ fontWeight: 800, fontSize: "13px", color: isSelected ? "#047857" : "#0f172a" }}>
+                          {p.name}
+                        </span>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: "10px",
+                          fontWeight: 700,
+                          padding: "2px 6px",
+                          borderRadius: "9999px",
+                          background: isSelected ? "#dcfce7" : "#f1f5f9",
+                          color: isSelected ? "#15803d" : "#64748b",
+                        }}
+                      >
+                        {p.badge}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#64748b", lineHeight: 1.4 }}>
+                      {p.description}
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: "12px", fontSize: "11px", color: isSelected ? "#047857" : "#475569", fontWeight: 700 }}>
+                    {p.format.toUpperCase()} • {p.quality}% Quality
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Section 2: Output Format Selector */}
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
+            <Layers size={16} color="#047857" />
+            <label style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+              Output Image Format
+            </label>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
             {[
-              { id: "webp", label: "WEBP", desc: "Best web balance (Recommended)" },
-              { id: "avif", label: "AVIF", desc: "Next-gen maximum compression" },
-              { id: "original", label: "Original", desc: "Preserve original file format" },
+              { id: "webp", label: "WEBP", desc: "Universal web performance & compression standard" },
+              { id: "avif", label: "AVIF", desc: "Next-gen compression for Pro & Growth plans" },
+              { id: "original", label: "Original", desc: "Preserve original PNG/JPEG file extension" },
             ].map((fmt) => {
               const isSelected = localSettings.outputFormat === fmt.id;
               return (
@@ -107,18 +311,21 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                   key={fmt.id}
                   onClick={() => setLocalSettings({ ...localSettings, outputFormat: fmt.id as any })}
                   style={{
-                    border: isSelected ? "2px solid #047857" : "1px solid #d1d5db",
+                    border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
                     background: isSelected ? "#f0fdf4" : "#ffffff",
                     borderRadius: "10px",
-                    padding: "14px",
+                    padding: "12px 14px",
                     cursor: "pointer",
                     transition: "all 0.15s ease",
                   }}
                 >
-                  <div style={{ fontWeight: 800, fontSize: "15px", color: isSelected ? "#047857" : "#111827" }}>
-                    {fmt.label}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontWeight: 800, fontSize: "14px", color: isSelected ? "#047857" : "#0f172a" }}>
+                      {fmt.label}
+                    </span>
+                    {isSelected && <Check size={14} color="#047857" />}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
+                  <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px", lineHeight: 1.35 }}>
                     {fmt.desc}
                   </div>
                 </div>
@@ -127,19 +334,27 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
           </div>
         </div>
 
-        {/* Quality Slider (1 - 100) */}
-        <div>
+        {/* Section 3: Compression Quality Slider */}
+        <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "16px 18px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-            <label style={{ fontSize: "13px", fontWeight: 700, color: "#374151" }}>
-              Compression Quality
-            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <Gauge size={16} color="#047857" />
+              <div>
+                <label style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+                  Compression Quality
+                </label>
+                <div style={{ fontSize: "11px", color: "#64748b" }}>
+                  Higher value = better visual quality; lower value = smaller file size
+                </div>
+              </div>
+            </div>
             <span
               style={{
-                background: "#f3f4f6",
-                color: "#1f2937",
+                background: "#047857",
+                color: "#ffffff",
                 padding: "3px 10px",
                 borderRadius: "6px",
-                fontSize: "14px",
+                fontSize: "13px",
                 fontWeight: 800,
               }}
             >
@@ -157,36 +372,37 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
               width: "100%",
               accentColor: "#047857",
               cursor: "pointer",
+              marginTop: "6px",
             }}
           />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#9ca3af", marginTop: "4px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#94a3b8", marginTop: "4px" }}>
             <span>1% (Aggressive)</span>
-            <span>80% (Default)</span>
+            <span>80% (Balanced default)</span>
             <span>100% (Maximum fidelity)</span>
           </div>
         </div>
 
-        {/* Preserve Dimensions */}
+        {/* Section 4: Preserve Dimensions Toggle */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             padding: "16px 18px",
-            background: "#f9fafb",
+            background: "#ffffff",
             borderRadius: "12px",
-            border: "1px solid #e5e7eb",
+            border: "1px solid #e2e8f0",
           }}
         >
           <div>
-            <div style={{ fontSize: "14px", fontWeight: 700, color: "#111827" }}>
-              Preserve Dimensions
+            <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+              Preserve Original Dimensions
             </div>
-            <div style={{ fontSize: "12px", color: "#6b7280", marginTop: "2px" }}>
-              Keep original width and height dimensions without downscaling.
+            <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+              Keep original width and height pixels intact without downscaling.
             </div>
           </div>
-          <label style={{ position: "relative", display: "inline-block", width: "46px", height: "24px" }}>
+          <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px" }}>
             <input
               type="checkbox"
               checked={localSettings.preserveDimensions}
@@ -212,7 +428,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                   content: "",
                   height: "18px",
                   width: "18px",
-                  left: localSettings.preserveDimensions ? "24px" : "3px",
+                  left: localSettings.preserveDimensions ? "23px" : "3px",
                   bottom: "3px",
                   backgroundColor: "white",
                   borderRadius: "50%",
@@ -223,22 +439,22 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
           </label>
         </div>
 
-        {/* Automatic Optimization (Webhooks) */}
+        {/* Section 5: Automatic Optimization (Webhooks) */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             padding: "16px 18px",
-            background: localSettings.autoOptimize ? "#f0fdf4" : "#f9fafb",
+            background: localSettings.autoOptimize ? "#f0fdf4" : "#ffffff",
             borderRadius: "12px",
-            border: localSettings.autoOptimize ? "1px solid #bbf7d0" : "1px solid #e5e7eb",
+            border: localSettings.autoOptimize ? "1px solid #bbf7d0" : "1px solid #e2e8f0",
             transition: "all 0.15s ease",
           }}
         >
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <div style={{ fontSize: "14px", fontWeight: 700, color: localSettings.autoOptimize ? "#166534" : "#111827" }}>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: localSettings.autoOptimize ? "#166534" : "#0f172a" }}>
                 Automatic Optimization
               </div>
               <span
@@ -246,19 +462,19 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                   background: localSettings.autoOptimize ? "#dcfce7" : "#f1f5f9",
                   color: localSettings.autoOptimize ? "#15803d" : "#64748b",
                   padding: "2px 8px",
-                  borderRadius: "999px",
+                  borderRadius: "9999px",
                   fontSize: "10px",
                   fontWeight: 800,
                 }}
               >
-                {localSettings.autoOptimize ? "ENABLED" : "DISABLED"}
+                {localSettings.autoOptimize ? "ACTIVE" : "DISABLED"}
               </span>
             </div>
-            <div style={{ fontSize: "12px", color: localSettings.autoOptimize ? "#15803d" : "#6b7280", marginTop: "2px" }}>
-              Automatically optimize new product images when they are added to your Shopify store.
+            <div style={{ fontSize: "12px", color: localSettings.autoOptimize ? "#15803d" : "#64748b", marginTop: "2px" }}>
+              Automatically optimize newly uploaded store product images in the background via webhooks.
             </div>
           </div>
-          <label style={{ position: "relative", display: "inline-block", width: "46px", height: "24px" }}>
+          <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px" }}>
             <input
               type="checkbox"
               checked={localSettings.autoOptimize}
@@ -288,7 +504,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                   content: "",
                   height: "18px",
                   width: "18px",
-                  left: localSettings.autoOptimize ? "24px" : "3px",
+                  left: localSettings.autoOptimize ? "23px" : "3px",
                   bottom: "3px",
                   backgroundColor: "white",
                   borderRadius: "50%",
@@ -299,63 +515,64 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
           </label>
         </div>
 
-        {/* Skip Larger Files Protection */}
+        {/* Section 6: Safety Skip Larger Files Protection */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            padding: "16px 18px",
+            padding: "14px 18px",
             background: "#f0fdf4",
             borderRadius: "12px",
             border: "1px solid #bbf7d0",
           }}
         >
-          <div>
-            <div style={{ fontSize: "14px", fontWeight: 700, color: "#166534" }}>
-              ✓ Skip Larger Files Protection (Always Active)
-            </div>
-            <div style={{ fontSize: "12px", color: "#15803d", marginTop: "2px" }}>
-              Guarantees the app will never update a Shopify file if the compressed result is larger than the original.
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <ShieldCheck size={20} color="#047857" />
+            <div>
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "#166534" }}>
+                Safety Guard: Skip Larger Files (Always Active)
+              </div>
+              <div style={{ fontSize: "11px", color: "#15803d", marginTop: "2px" }}>
+                Never replaces an image in Shopify if compression results in a larger file size.
+              </div>
             </div>
           </div>
           <span
             style={{
               background: "#dcfce7",
               color: "#15803d",
-              padding: "4px 10px",
-              borderRadius: "999px",
-              fontSize: "11px",
+              padding: "3px 8px",
+              borderRadius: "9999px",
+              fontSize: "10px",
               fontWeight: 800,
             }}
           >
-            ACTIVE
+            PROTECTED
           </span>
         </div>
 
-        {/* Save Settings Button */}
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}>
-          <button
-            type="button"
-            onClick={() => handleSave()}
-            disabled={saving}
-            style={{
-              background: "#047857",
-              color: "#ffffff",
-              border: "none",
-              borderRadius: "10px",
-              padding: "11px 24px",
-              fontSize: "14px",
-              fontWeight: 800,
-              cursor: saving ? "not-allowed" : "pointer",
-              boxShadow: "0 4px 6px -1px rgba(4, 120, 87, 0.2)",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
+        {/* Footer Actions */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px" }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleResetDefaults}
+            icon={<RotateCcw size={14} />}
           >
-            <span>{saving ? "Saving..." : "Save Settings"}</span>
-          </button>
+            Reset Defaults
+          </Button>
+
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => handleSave()}
+            loading={saving}
+            loadingText="Saving..."
+            icon={<Check size={16} />}
+          >
+            Save Settings
+          </Button>
         </div>
       </div>
     </div>

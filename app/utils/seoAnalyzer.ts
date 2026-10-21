@@ -35,10 +35,10 @@ export interface SeoImageInput {
  */
 function isGenericFileName(name: string): boolean {
   const base = name.split(".")[0].toLowerCase().trim();
-  if (/^(img|dsc|photo|image|screenshot|scan|picture|file|untitled)[\-_0-9]*$/i.test(base)) {
+  if (/^(img|dsc|photo|image|screenshot|scan|picture|file|untitled)[-_0-9]*$/i.test(base)) {
     return true;
   }
-  if (/^[0-9\-_]+$/.test(base)) {
+  if (/^[0-9_-]+$/.test(base)) {
     return true;
   }
   return false;

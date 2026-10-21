@@ -3,11 +3,23 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getStoreSettings } from "../services/settings.server";
 import { triggerOptimizationQueue, getQueueStats } from "../services/queue.server";
+import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
+import { sanitizeErrorMessage } from "../utils/security.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   try {
     const { session } = await authenticate.admin(request);
     const shopDomain = session.shop;
+
+    // Rate Limiting (60 requests / minute per shop)
+    const rateLimit = checkRateLimit(`${shopDomain}:sync-products-loader`, {
+      maxRequests: 60,
+      windowSeconds: 60,
+    });
+    if (!rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit);
+    }
+
     const stats = await getQueueStats(shopDomain);
 
     if (stats.pending > 0) {
@@ -34,7 +46,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     return Response.json({ success: true, queueStats: stats, optimizationsMap });
   } catch (err: any) {
     return Response.json(
-      { success: false, error: "Authentication failed." },
+      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Authentication failed." },
       { status: 401 }
     );
   }
@@ -57,12 +69,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   } catch (authErr: any) {
     console.error("[SyncProductsAPI] Auth failed:", authErr?.message);
     return Response.json(
-      { success: false, error: "Shopify authentication expired or invalid." },
+      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Shopify authentication expired or invalid." },
       { status: 401 }
     );
   }
 
   const shopDomain = session.shop;
+
+  // Rate Limiting (10 sync actions / minute per shop)
+  const rateLimit = checkRateLimit(`${shopDomain}:sync-products-action`, {
+    maxRequests: 10,
+    windowSeconds: 60,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit);
+  }
 
   let body: any = {};
   try {

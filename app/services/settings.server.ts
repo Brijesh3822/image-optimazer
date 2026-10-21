@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { canUseFormat, canUseAutomaticOptimization } from "./billing.server";
 
 export interface OptimizationSettings {
   outputFormat: "webp" | "avif" | "original";
@@ -101,6 +102,29 @@ export async function saveStoreSettings(
   }
 
   const validated = validateSettings(input);
+
+  // Enforce plan restrictions server-side
+  if (validated.outputFormat === "avif") {
+    const isAvifAllowed = await canUseFormat(shopDomain, "avif");
+    if (!isAvifAllowed) {
+      return {
+        success: false,
+        settings: validated,
+        error: "AVIF compression is available on Pro and Growth plans. Please upgrade your plan to enable AVIF format.",
+      };
+    }
+  }
+
+  if (validated.autoOptimize) {
+    const isAutoAllowed = await canUseAutomaticOptimization(shopDomain);
+    if (!isAutoAllowed) {
+      return {
+        success: false,
+        settings: validated,
+        error: "Automatic optimization is available on Pro and Growth plans. Please upgrade your plan to enable automatic optimization.",
+      };
+    }
+  }
 
   try {
     const shopRecord = await prisma.shop.upsert({

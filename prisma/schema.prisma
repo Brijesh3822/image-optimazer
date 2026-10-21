@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  output   = "../app/generated/prisma"
 }
 
 datasource db {
@@ -49,6 +50,7 @@ model Shop {
   optimizationJobs OptimizationJob[]
   products         Product[]
   settings         ShopSettings?
+  subscription     Subscription?
 
   @@index([shopifyDomain])
 }
@@ -108,6 +110,8 @@ model Image {
   @@index([shopId])
   @@index([productId])
   @@index([status])
+  @@index([shopId, status])
+  @@index([shopId, createdAt])
 }
 
 model OptimizationJob {
@@ -136,6 +140,10 @@ model OptimizationJob {
   @@index([productId])
   @@index([imageId])
   @@index([status])
+  @@index([shopId, status])
+  @@index([shopId, imageId])
+  @@index([shopId, createdAt])
+  @@index([shopId, completedAt])
 }
 
 model ShopSettings {
@@ -195,6 +203,9 @@ model ImageOptimization {
   @@unique([shop, fileId])
   @@index([shop])
   @@index([fileId])
+  @@index([shop, status])
+  @@index([shop, createdAt])
+  @@index([shop, updatedAt])
 }
 
 model OptimizationSettings {
@@ -230,4 +241,40 @@ model ImageAltTextHistory {
 
   @@index([shop])
   @@index([fileId])
+}
+
+model Subscription {
+  id                    String             @id @default(cuid())
+  shopId                String             @unique
+  shop                  Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shopifySubscriptionId String?            @unique
+  plan                  PlanTier           @default(FREE)
+  status                SubscriptionStatus @default(ACTIVE)
+  billingInterval       String             @default("EVERY_30_DAYS")
+  price                 Float              @default(0.0)
+  currency              String             @default("USD")
+  currentPeriodEnd      DateTime?
+  activatedAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  @@index([shopId])
+  @@index([status])
+  @@index([plan])
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  GROWTH
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  DECLINED
+  FROZEN
 }
