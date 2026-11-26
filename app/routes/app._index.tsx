@@ -17,8 +17,9 @@ import { getMonthlyUsage, syncSubscription, type MonthlyUsageInfo } from "../ser
 import { BillingCard } from "../components/BillingCard";
 import { formatBytes } from "../utils/formatters";
 import { analyzeImageSeo } from "../utils/seoAnalyzer";
+import { sanitizeErrorMessage } from "../utils/security.server";
 import { MetricCard } from "../components/ui/MetricCard";
-import { Sidebar, type TabType } from "../components/layout/Sidebar";
+import { Sidebar } from "../components/layout/Sidebar";
 import { Header } from "../components/layout/Header";
 import { HelpModal } from "../components/HelpModal";
 import {
@@ -37,7 +38,6 @@ import {
   CheckCircle2,
   HardDrive,
 } from "../components/ui/Icons";
-import { StatusBadge } from "../components/ui/StatusBadge";
 
 type ShopifyImageNode = {
   id: string;
@@ -420,20 +420,22 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
       }
     }
   } catch (error) {
-    productError = error instanceof Error ? error.message : "Unable to load Shopify product data.";
+    productError = sanitizeErrorMessage(error, "Unable to load Shopify product data.");
   }
 
   try {
     const filesResult = await fetchAllShopifyFiles(admin);
     files = filesResult.files;
-    filesError = filesResult.filesError;
+    filesError = filesResult.filesError
+      ? sanitizeErrorMessage(filesResult.filesError, "Unable to load Shopify files.")
+      : null;
   } catch (error) {
     const fallbackMessage = error instanceof Error ? error.message : "Unable to load Shopify files.";
-    filesError = getFilesAccessErrorMessage(fallbackMessage);
+    filesError = sanitizeErrorMessage(getFilesAccessErrorMessage(fallbackMessage), "Unable to load Shopify files.");
     console.error("Shopify files fetch failed", error);
   }
 
-  let optimizationsMap: Record<string, OptimizedFileInfo> = {};
+  const optimizationsMap: Record<string, OptimizedFileInfo> = {};
   let optimizedImages = 0;
   let totalSavedBytes = 0;
   let historyRecords: HistoryRecord[] = [];
@@ -679,12 +681,9 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
 
 export default function Index() {
   const loaderData = (useLoaderData<typeof loader>() || {}) as Partial<LoaderData>;
-  const shopName = loaderData.shopName || "Store";
   const shopDomain = loaderData.shopDomain || "";
-  const connected = loaderData.connected ?? true;
   const error = loaderData.error ?? null;
   const totalProducts = loaderData.totalProducts ?? 0;
-  const totalFiles = loaderData.totalFiles ?? 0;
   const totalImages = loaderData.totalImages ?? 0;
   const initialFiles = loaderData.files || [];
   const initialOptimizationsMap = loaderData.optimizationsMap || {};
@@ -742,9 +741,12 @@ export default function Index() {
     if (loaderData.queueStats) setQueueStatsState(loaderData.queueStats);
   }, [loaderData.queueStats]);
 
+  const pendingJobs = queueStatsState?.pending ?? 0;
+  const processingJobs = queueStatsState?.processing ?? 0;
+
   // Poll queue stats and live optimizations while jobs are running
   useEffect(() => {
-    if (!queueStatsState || (queueStatsState.pending === 0 && queueStatsState.processing === 0)) {
+    if (pendingJobs === 0 && processingJobs === 0) {
       return;
     }
 
@@ -775,7 +777,7 @@ export default function Index() {
     }, 2500);
 
     return () => clearInterval(interval);
-  }, [queueStatsState?.pending, queueStatsState?.processing, revalidator]);
+  }, [pendingJobs, processingJobs, revalidator]);
 
   // When user returns to the app tab, auto-revalidate
   useEffect(() => {
@@ -885,7 +887,7 @@ export default function Index() {
     );
   };
 
-  const handleRetryHistoryItem = (_record: HistoryRecord) => {
+  const handleRetryHistoryItem = () => {
     setActiveTab("FILES");
   };
 
@@ -913,10 +915,10 @@ export default function Index() {
           text: data.error || "Failed to sync products.",
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSyncMessage({
         type: "error",
-        text: err?.message || "Sync request failed.",
+        text: err instanceof Error ? err.message : "Sync request failed.",
       });
     } finally {
       setSyncing(false);
@@ -1210,7 +1212,15 @@ export default function Index() {
                     return (
                       <div
                         key={act.title}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setActiveTab(act.tab)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setActiveTab(act.tab);
+                          }
+                        }}
                         style={{
                           background: "#ffffff",
                           border: "1px solid #e2e8f0",

@@ -1,15 +1,16 @@
-import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import {
   optimizeAndReplaceShopifyFile,
   checkShopifyFileScopes,
 } from "../services/shopifyFileOptimizer.server";
 import { getStoreSettings } from "../services/settings.server";
+import type { TargetImageFormat } from "../services/imageOptimizer.server";
 import { canOptimizeImage, canUseFormat } from "../services/billing.server";
 import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
 import { validateSafeDownloadUrl, sanitizeErrorMessage } from "../utils/security.server";
 
-export const loader = async ({ request }: LoaderFunctionArgs) => {
+export const loader = async () => {
   return Response.json(
     {
       message: "Shopify File Optimizer API is active.",
@@ -27,14 +28,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let admin: any;
-  let session: any;
+  let admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"];
+  let session: { shop: string; scope?: string };
   try {
     const authResult = await authenticate.admin(request);
     admin = authResult.admin;
     session = authResult.session;
-  } catch (authError: any) {
-    console.error("[OptimizeFile] Authentication error:", authError?.message);
+  } catch (authError: unknown) {
+    const message = authError instanceof Error ? authError.message : "Shopify authentication expired or invalid.";
+    console.error("[OptimizeFile] Authentication error:", message);
     return Response.json(
       {
         success: false,
@@ -80,11 +82,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let body: any;
+  let body: Record<string, unknown> = {};
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     } else {
       const formData = await request.formData();
       body = Object.fromEntries(formData);
@@ -128,8 +130,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   // Retrieve store settings for fallback format & quality
   const storeSettings = await getStoreSettings(session.shop);
-  const rawFormat = format || storeSettings.outputFormat || "webp";
-  const effectiveFormat = rawFormat === "original" ? "webp" : rawFormat;
+  const rawFormat = (typeof format === "string" ? format : "") || storeSettings.outputFormat || "webp";
+  const effectiveFormat = (rawFormat === "original" ? "webp" : rawFormat) as TargetImageFormat;
   const effectiveQuality = quality ? Number(quality) : storeSettings.quality || 80;
 
   // 1. Server-side monthly usage check
@@ -167,10 +169,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     shop: session.shop,
     fileId,
     imageUrl,
-    fileName,
-    altText,
+    fileName: typeof fileName === "string" ? fileName : undefined,
+    altText: typeof altText === "string" ? altText : undefined,
     options: {
-      format: effectiveFormat as any,
+      format: effectiveFormat,
       quality: effectiveQuality,
       width: width ? Number(width) : undefined,
     },
@@ -184,7 +186,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         code: isLarger ? "OPTIMIZATION_SKIPPED" : result.code || "OPTIMIZATION_FAILED",
         error: isLarger
           ? "Optimization skipped: The optimized image was not smaller than the original."
-          : result.error || "Image optimization failed.",
+          : sanitizeErrorMessage(result.error, "Image optimization failed."),
         requiredScope: result.requiredScope,
         reauthUrl: result.requiredScope === "write_files" ? reauthUrl : undefined,
         reason: result.reason,

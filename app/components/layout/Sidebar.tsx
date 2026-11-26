@@ -224,6 +224,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <div
+            role={collapsed && onToggleCollapse ? "button" : undefined}
+            tabIndex={collapsed && onToggleCollapse ? 0 : undefined}
             style={{
               display: "flex",
               alignItems: "center",
@@ -233,6 +235,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             onClick={() => {
               if (collapsed && onToggleCollapse) onToggleCollapse();
+            }}
+            onKeyDown={(e) => {
+              if (collapsed && onToggleCollapse && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                onToggleCollapse();
+              }
             }}
             title={collapsed ? "Click to expand sidebar" : undefined}
           >
@@ -450,10 +458,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Plan Usage Card */}
         {collapsed ? (
           <div
+            role="button"
+            tabIndex={0}
             title={`${planName} Plan: ${currentUsage} / ${planLimit} images (${usagePercentage}%)`}
             onClick={() => {
               onSelectTab("BILLING");
               if (onClose) onClose();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelectTab("BILLING");
+                if (onClose) onClose();
+              }
             }}
             style={{
               width: "44px",
@@ -592,8 +609,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile Drawer Backdrop */}
       {isOpen && (
         <div
+          role="button"
+          tabIndex={0}
+          aria-label="Close navigation sidebar"
           className="lg:hidden"
           onClick={onClose}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "Escape") onClose?.();
+          }}
           style={{
             position: "fixed",
             inset: 0,

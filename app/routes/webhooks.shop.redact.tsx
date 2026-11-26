@@ -10,11 +10,12 @@ import prisma from "../db.server";
  * associated with the merchant's store domain in compliance with privacy regulations.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
-  let authContext: any;
+  let authContext;
   try {
     authContext = await authenticate.webhook(request);
-  } catch (authErr: any) {
-    console.error("[GDPR] shop/redact signature verification failed:", authErr?.message || "Invalid signature");
+  } catch (authErr: unknown) {
+    const msg = authErr instanceof Error ? authErr.message : "Invalid signature";
+    console.error("[GDPR] shop/redact signature verification failed:", msg);
     return new Response(null, { status: 401 });
   }
 
@@ -65,8 +66,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  } catch (err: any) {
-    console.error(`[GDPR] Unexpected error executing shop/redact for ${shop}:`, err?.message);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal error";
+    console.error(`[GDPR] Unexpected error executing shop/redact for ${shop}:`, message);
     // Return 500 so Shopify will retry if a transient database failure occurred
     return new Response(JSON.stringify({ error: "Internal processing error during shop redaction." }), {
       status: 500,

@@ -1,9 +1,8 @@
-import type { LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
 
 const startTime = Date.now();
 
-export const loader = async ({ request }: LoaderFunctionArgs) => {
+export const loader = async () => {
   const uptimeSeconds = Math.floor((Date.now() - startTime) / 1000);
 
   let dbStatus = "unknown";
@@ -15,9 +14,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     await prisma.$queryRaw`SELECT 1`;
     dbLatencyMs = Date.now() - startDb;
     dbStatus = "connected";
-  } catch (err: any) {
+  } catch (err: unknown) {
     dbStatus = "disconnected";
-    console.error("[HealthCheck] Database check failed:", err?.message);
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error("[HealthCheck] Database check failed:", errorMsg);
     return Response.json(
       {
         status: "unhealthy",

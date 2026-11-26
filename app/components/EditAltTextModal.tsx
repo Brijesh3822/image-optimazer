@@ -72,12 +72,7 @@ export const EditAltTextModal: React.FC<EditAltTextModalProps> = ({
     <div
       style={{
         position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(15, 23, 42, 0.65)",
-        backdropFilter: "blur(4px)",
+        inset: 0,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -85,10 +80,29 @@ export const EditAltTextModal: React.FC<EditAltTextModalProps> = ({
         padding: "20px",
         fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       }}
-      onClick={onClose}
     >
+      {/* Backdrop */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Close modal"
+        onClick={onClose}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === "Escape") onClose();
+        }}
         style={{
+          position: "fixed",
+          inset: 0,
+          backgroundColor: "rgba(15, 23, 42, 0.65)",
+          backdropFilter: "blur(4px)",
+        }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{
+          position: "relative",
+          zIndex: 10000,
           background: "#ffffff",
           borderRadius: "20px",
           width: "100%",
@@ -99,7 +113,6 @@ export const EditAltTextModal: React.FC<EditAltTextModalProps> = ({
           display: "flex",
           flexDirection: "column",
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
@@ -209,10 +222,11 @@ export const EditAltTextModal: React.FC<EditAltTextModalProps> = ({
 
           {/* Alt Text Input */}
           <div style={{ marginBottom: "6px" }}>
-            <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#334155", marginBottom: "6px" }}>
+            <label htmlFor="edit-alt-text-input" style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#334155", marginBottom: "6px" }}>
               Alt Text
             </label>
             <textarea
+              id="edit-alt-text-input"
               rows={3}
               value={altText}
               onChange={(e) => setAltText(e.target.value)}

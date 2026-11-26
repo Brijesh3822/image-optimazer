@@ -245,7 +245,8 @@ export async function getAnalyticsData(
   }
 
   // 2. Query all ImageOptimization records strictly isolated to this shop
-  let allRecords: any[] = [];
+  type ImageOptimizationRecord = Awaited<ReturnType<typeof prisma.imageOptimization.findMany>>[number];
+  let allRecords: ImageOptimizationRecord[] = [];
   try {
     allRecords = await prisma.imageOptimization.findMany({
       where: {
@@ -255,8 +256,9 @@ export async function getAnalyticsData(
         updatedAt: "desc",
       },
     });
-  } catch (err: any) {
-    console.error(`[Analytics] Error loading imageOptimization records for ${shopDomain}:`, err?.message);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "DB error";
+    console.error(`[Analytics] Error loading imageOptimization records for ${shopDomain}:`, errMsg);
     throw new Error("Unable to load store optimization records from database.");
   }
 

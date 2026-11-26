@@ -29,14 +29,49 @@ const activeScopes = Array.from(
   new Set([...requiredScopes, ...envScopes])
 );
 
+const isProduction = process.env.NODE_ENV === "production";
+const isBuildStep =
+  process.argv.some((arg) => arg.includes("react-router") || arg.includes("vite")) &&
+  process.argv.includes("build");
+
+const rawApiKey = process.env.SHOPIFY_API_KEY?.trim() || "";
+const rawApiSecret = process.env.SHOPIFY_API_SECRET?.trim() || "";
+const rawAppUrl = process.env.SHOPIFY_APP_URL?.trim() || "";
+
+function isPlaceholderConfig(value: string, forbidden: string[]): boolean {
+  return !value || forbidden.includes(value) || value.includes("<YOUR_");
+}
+
+if (isProduction && !isBuildStep) {
+  const invalidVars: string[] = [];
+  if (isPlaceholderConfig(rawApiKey, ["dummy_api_key_for_testing"])) {
+    invalidVars.push("SHOPIFY_API_KEY");
+  }
+  if (isPlaceholderConfig(rawApiSecret, ["dummy_api_secret_for_testing"])) {
+    invalidVars.push("SHOPIFY_API_SECRET");
+  }
+  if (
+    isPlaceholderConfig(rawAppUrl, ["https://example.com", "http://example.com"]) ||
+    !rawAppUrl.startsWith("https://")
+  ) {
+    invalidVars.push("SHOPIFY_APP_URL");
+  }
+
+  if (invalidVars.length > 0) {
+    throw new Error(
+      `[ShopifyConfig] Missing or invalid production environment variable(s): ${invalidVars.join(", ")}.`
+    );
+  }
+}
+
 const shopify = shopifyApp({
-  apiKey: process.env.SHOPIFY_API_KEY || "dummy_api_key_for_testing",
-  apiSecretKey: process.env.SHOPIFY_API_SECRET || "dummy_api_secret_for_testing",
+  apiKey: rawApiKey || "dummy_api_key_for_testing",
+  apiSecretKey: rawApiSecret || "dummy_api_secret_for_testing",
   apiVersion: ApiVersion.July26,
   scopes: activeScopes,
-  appUrl: process.env.SHOPIFY_APP_URL || "https://example.com",
+  appUrl: rawAppUrl || "https://example.com",
   authPathPrefix: "/auth",
-  sessionStorage: new PrismaSessionStorage(prisma as any),
+  sessionStorage: new PrismaSessionStorage(prisma as unknown as ConstructorParameters<typeof PrismaSessionStorage>[0]),
   distribution: AppDistribution.AppStore,
   future: {
     expiringOfflineAccessTokens: true,

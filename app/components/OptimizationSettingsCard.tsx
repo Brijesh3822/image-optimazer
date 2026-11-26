@@ -137,8 +137,9 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
       } else {
         setMessage({ type: "error", text: data.error || "Unable to save settings." });
       }
-    } catch (err: any) {
-      setMessage({ type: "error", text: err?.message || "Unable to save settings." });
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : "Unable to save settings.";
+      setMessage({ type: "error", text: errorMsg });
     } finally {
       setSaving(false);
     }
@@ -242,7 +243,15 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
               return (
                 <div
                   key={p.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleApplyPreset(p)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleApplyPreset(p);
+                    }
+                  }}
                   style={{
                     border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
                     background: isSelected ? "#f0fdf4" : "#ffffff",
@@ -295,9 +304,9 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
             <Layers size={16} color="#047857" />
-            <label style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+            <span style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
               Output Image Format
-            </label>
+            </span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
             {[
@@ -309,7 +318,15 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
               return (
                 <div
                   key={fmt.id}
-                  onClick={() => setLocalSettings({ ...localSettings, outputFormat: fmt.id as any })}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setLocalSettings({ ...localSettings, outputFormat: fmt.id as "webp" | "avif" | "original" })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setLocalSettings({ ...localSettings, outputFormat: fmt.id as "webp" | "avif" | "original" });
+                    }
+                  }}
                   style={{
                     border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
                     background: isSelected ? "#f0fdf4" : "#ffffff",
@@ -340,7 +357,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <Gauge size={16} color="#047857" />
               <div>
-                <label style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+                <label htmlFor="compression-quality-input" style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
                   Compression Quality
                 </label>
                 <div style={{ fontSize: "11px", color: "#64748b" }}>
@@ -362,6 +379,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             </span>
           </div>
           <input
+            id="compression-quality-input"
             type="range"
             min="1"
             max="100"
@@ -403,8 +421,12 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             </div>
           </div>
           <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px" }}>
+            <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
+              Preserve Original Dimensions
+            </span>
             <input
               type="checkbox"
+              aria-label="Preserve Original Dimensions"
               checked={localSettings.preserveDimensions}
               onChange={(e) => setLocalSettings({ ...localSettings, preserveDimensions: e.target.checked })}
               style={{ opacity: 0, width: 0, height: 0 }}
@@ -475,8 +497,12 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             </div>
           </div>
           <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px" }}>
+            <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
+              Automatic Optimization
+            </span>
             <input
               type="checkbox"
+              aria-label="Automatic Optimization"
               checked={localSettings.autoOptimize}
               onChange={(e) => {
                 const next = { ...localSettings, autoOptimize: e.target.checked };

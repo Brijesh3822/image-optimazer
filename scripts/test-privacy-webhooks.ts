@@ -8,7 +8,7 @@ function pass(name: string, detail?: string) {
   console.log(`  ✅ PASS: ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-function fail(name: string, error: any) {
+function fail(name: string, error: unknown) {
   totalFailed++;
   console.error(`  ❌ FAIL: ${name}`, error);
 }
@@ -25,7 +25,7 @@ async function runPrivacyWebhookTests() {
   // TEST 1: Shop Data Creation for Redaction Test
   // -------------------------------------------------------------
   console.log("[TEST 1] Setup Test Shop Records");
-  let shopRecord: any;
+  let shopRecord: Awaited<ReturnType<typeof prisma.shop.create>> | null = null;
   try {
     shopRecord = await prisma.shop.create({
       data: {
@@ -101,8 +101,9 @@ async function runPrivacyWebhookTests() {
     });
 
     pass("Test store records created successfully in database", `Shop: ${testShop}`);
-  } catch (err: any) {
-    fail("Failed to setup test records for privacy redact test", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Failed to setup test records for privacy redact test", msg);
   }
 
   // -------------------------------------------------------------
@@ -173,8 +174,9 @@ async function runPrivacyWebhookTests() {
         remainingSessions,
       });
     }
-  } catch (err: any) {
-    fail("shop/redact purging test failed", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("shop/redact purging test failed", msg);
   }
 
   // -------------------------------------------------------------
@@ -183,8 +185,9 @@ async function runPrivacyWebhookTests() {
   console.log("\n[TEST 3] Verify Customer Privacy Non-PII Retention Confirmation");
   try {
     // Check if the Prisma schema contains ANY customer table or customer PII field
-    const dmmf = (prisma as any)._dmmf?.datamodel;
-    const modelNames = dmmf?.models?.map((m: any) => m.name) || [];
+    const prismaInternal = prisma as unknown as { _dmmf?: { datamodel?: { models?: Array<{ name: string }> } } };
+    const dmmf = prismaInternal._dmmf?.datamodel;
+    const modelNames = dmmf?.models?.map((m) => m.name) || [];
     const hasCustomerModel = modelNames.some((name: string) => name.toLowerCase().includes("customer"));
 
     if (!hasCustomerModel) {
@@ -192,8 +195,9 @@ async function runPrivacyWebhookTests() {
     } else {
       fail("Found customer model in schema", modelNames);
     }
-  } catch (err: any) {
-    fail("Customer PII model check failed", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Customer PII model check failed", msg);
   }
 
   // -------------------------------------------------------------
@@ -222,8 +226,9 @@ async function runPrivacyWebhookTests() {
     } else {
       fail("webhooks.shop.redact missing action function", null);
     }
-  } catch (err: any) {
-    fail("Failed to import compliance webhook routes", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Failed to import compliance webhook routes", msg);
   }
 
   console.log("\n-------------------------------------------------------");

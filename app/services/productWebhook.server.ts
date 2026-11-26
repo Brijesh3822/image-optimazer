@@ -7,9 +7,9 @@ import path from "node:path";
 export interface ProductWebhookInput {
   shop: string;
   topic: string;
-  payload: any;
-  admin?: any;
-  session?: any;
+  payload: Record<string, unknown>;
+  admin?: { graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response> };
+  session?: unknown;
 }
 
 export interface ProductWebhookResult {
@@ -63,7 +63,7 @@ function normalizeImageGid(rawId: string | number): string {
 /**
  * Extracts all image candidates from the webhook payload.
  */
-function extractImagesFromPayload(payload: any): DetectedMediaImage[] {
+function extractImagesFromPayload(payload: Record<string, unknown>): DetectedMediaImage[] {
   const imagesMap = new Map<string, DetectedMediaImage>();
 
   // 1. Check payload.images (standard REST product payload)
@@ -87,9 +87,9 @@ function extractImagesFromPayload(payload: any): DetectedMediaImage[] {
 
   // 2. Check payload.image (single main product image)
   if (payload.image && typeof payload.image === "object") {
-    const img = payload.image;
-    const rawId = img.id || img.admin_graphql_api_id;
-    const imageUrl = img.src || img.url;
+    const img = payload.image as Record<string, unknown>;
+    const rawId = (img.id || img.admin_graphql_api_id) as string | number | undefined;
+    const imageUrl = (img.src || img.url) as string | undefined;
     if (rawId && imageUrl && typeof imageUrl === "string") {
       const shopifyImageId = normalizeImageGid(rawId);
       if (!imagesMap.has(shopifyImageId)) {
@@ -98,7 +98,7 @@ function extractImagesFromPayload(payload: any): DetectedMediaImage[] {
           imageUrl,
           width: img.width ? Number(img.width) : null,
           height: img.height ? Number(img.height) : null,
-          altText: img.alt || null,
+          altText: typeof img.alt === "string" ? img.alt : null,
         });
       }
     }
@@ -139,7 +139,7 @@ function extractImagesFromPayload(payload: any): DetectedMediaImage[] {
  * Queries Shopify Admin GraphQL for current product media and images when payload data is incomplete.
  */
 async function fetchProductMediaFromAdmin(
-  adminClient: any,
+  adminClient: { graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response> },
   shopifyProductId: string
 ): Promise<DetectedMediaImage[]> {
   const imagesMap = new Map<string, DetectedMediaImage>();
@@ -186,7 +186,34 @@ async function fetchProductMediaFromAdmin(
       }
     );
 
-    const json = await response.json();
+    interface ProductMediaGraphQLResponse {
+      data?: {
+        product?: {
+          images?: {
+            nodes?: Array<{
+              id: string;
+              url: string;
+              width?: number | null;
+              height?: number | null;
+              altText?: string | null;
+            }>;
+          };
+          media?: {
+            nodes?: Array<{
+              id: string;
+              image?: {
+                id?: string;
+                url?: string;
+                width?: number | null;
+                height?: number | null;
+                altText?: string | null;
+              };
+            }>;
+          };
+        };
+      };
+    }
+    const json = (await response.json()) as ProductMediaGraphQLResponse;
     const product = json.data?.product;
     if (!product) return [];
 
@@ -223,8 +250,9 @@ async function fetchProductMediaFromAdmin(
         }
       }
     }
-  } catch (err: any) {
-    console.warn(`[AUTO-OPTIMIZE] Admin GraphQL fetch for ${shopifyProductId} skipped/failed:`, err?.message);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Admin GraphQL fetch error";
+    console.warn(`[AUTO-OPTIMIZE] Admin GraphQL fetch for ${shopifyProductId} skipped/failed:`, errMsg);
   }
 
   return Array.from(imagesMap.values());
@@ -344,6 +372,12 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
 
     console.log(`[AUTO-OPTIMIZE] Images found: ${detectedImages.length}`);
 
+    const title = typeof payload.title === "string" ? payload.title : "Untitled Product";
+    const handle = typeof payload.handle === "string" ? payload.handle : null;
+    const status = typeof payload.status === "string" ? payload.status : "active";
+    const vendor = typeof payload.vendor === "string" ? payload.vendor : null;
+    const productType = typeof payload.product_type === "string" ? payload.product_type : null;
+
     const productRecord = await prisma.product.upsert({
       where: {
         shopId_shopifyProductId: {
@@ -354,20 +388,20 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
       create: {
         shopId: shopRecord.id,
         shopifyProductId,
-        title: payload.title || "Untitled Product",
-        handle: payload.handle || null,
-        status: payload.status || "active",
-        vendor: payload.vendor || null,
-        productType: payload.product_type || null,
+        title,
+        handle,
+        status,
+        vendor,
+        productType,
         imageCount: detectedImages.length,
         lastSyncedAt: new Date(),
       },
       update: {
-        title: payload.title || undefined,
-        handle: payload.handle || undefined,
-        status: payload.status || undefined,
-        vendor: payload.vendor || undefined,
-        productType: payload.product_type || undefined,
+        title,
+        handle,
+        status,
+        vendor,
+        productType,
         imageCount: detectedImages.length,
         lastSyncedAt: new Date(),
       },
@@ -549,8 +583,8 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
       success: true,
       jobsCreated,
     };
-  } catch (err: any) {
-    const safeError = err?.message || "WEBHOOK_PROCESSING_FAILED";
+  } catch (err: unknown) {
+    const safeError = err instanceof Error ? err.message : "WEBHOOK_PROCESSING_FAILED";
     console.error(`[AUTO-OPTIMIZE] Optimization failed\nError: ${safeError}`);
     return {
       success: false,

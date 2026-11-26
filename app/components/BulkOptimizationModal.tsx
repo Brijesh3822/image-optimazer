@@ -64,7 +64,7 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
     cancelled: 0,
   });
 
-  const pollingTimerRef = useRef<any>(null);
+  const pollingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notifiedSuccessFilesRef = useRef<Set<string>>(new Set());
 
   // Initialize initial items from selected files
@@ -95,22 +95,38 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
 
         const data = await response.json();
         if (data.success && Array.isArray(data.jobs)) {
-          const apiJobs: Array<any> = data.jobs;
+          interface ServerJobItem {
+            id: string;
+            imageId?: string;
+            shopifyImageId?: string;
+            fileName?: string;
+            originalUrl?: string;
+            status: BulkOptimizationResultItem["status"];
+            originalSizeBytes?: number | null;
+            optimizedSizeBytes?: number | null;
+            savedBytes?: number | null;
+            compressionPercent?: number | null;
+            errorMessage?: string | null;
+            optimizedUrl?: string;
+            optimizedFormat?: string;
+          }
+          const apiJobs: ServerJobItem[] = data.jobs;
 
           // Update items state
           setItems((prevItems) => {
             const updated = [...prevItems];
             for (const job of apiJobs) {
+              const fileKey = job.shopifyImageId || job.id;
               const idx = updated.findIndex(
-                (it) => it.fileId === job.shopifyImageId || it.id === job.id
+                (it) => it.fileId === fileKey || it.id === job.id
               );
 
               const itemData: BulkOptimizationResultItem = {
                 id: job.id,
-                fileId: job.shopifyImageId,
-                name: job.fileName,
+                fileId: fileKey,
+                name: job.fileName || "Image",
                 originalUrl: job.originalUrl,
-                status: job.status,
+                status: job.status || "PENDING",
                 originalSize: job.originalSizeBytes,
                 optimizedSize: job.optimizedSizeBytes,
                 savedBytes: job.savedBytes,
@@ -127,12 +143,13 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
               // Notify parent on success
               if (
                 job.status === "COMPLETED" &&
-                !notifiedSuccessFilesRef.current.has(job.shopifyImageId)
+                fileKey &&
+                !notifiedSuccessFilesRef.current.has(fileKey)
               ) {
-                notifiedSuccessFilesRef.current.add(job.shopifyImageId);
+                notifiedSuccessFilesRef.current.add(fileKey);
                 onItemComplete({
                   success: true,
-                  fileId: job.shopifyImageId,
+                  fileId: fileKey,
                   originalFileName: job.fileName || "image",
                   optimizedFileName: job.fileName || "image",
                   originalUrl: job.originalUrl || "",
@@ -266,8 +283,8 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
         setIsFinished(true);
         if (onAllComplete) onAllComplete();
       }
-    } catch (err: any) {
-      setInitError(err?.message || "Network error while starting bulk optimization.");
+    } catch (err: unknown) {
+      setInitError(err instanceof Error ? err.message : "Network error while starting bulk optimization.");
       setIsRunning(false);
     }
   }, [format, quality, shopDomain, initItemsFromFiles, pollStatus, onAllComplete]);
@@ -399,12 +416,7 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
     <div
       style={{
         position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(15, 23, 42, 0.65)",
-        backdropFilter: "blur(4px)",
+        inset: 0,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -412,10 +424,29 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
         padding: "20px",
         fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       }}
-      onClick={handleClose}
     >
+      {/* Backdrop */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Close modal"
+        onClick={handleClose}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === "Escape") handleClose();
+        }}
         style={{
+          position: "fixed",
+          inset: 0,
+          backgroundColor: "rgba(15, 23, 42, 0.65)",
+          backdropFilter: "blur(4px)",
+        }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{
+          position: "relative",
+          zIndex: 10000,
           background: "#ffffff",
           borderRadius: "20px",
           width: "100%",
@@ -426,7 +457,6 @@ export const BulkOptimizationModal: React.FC<BulkOptimizationModalProps> = ({
           display: "flex",
           flexDirection: "column",
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div

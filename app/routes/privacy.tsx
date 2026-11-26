@@ -1,4 +1,6 @@
 import type { MetaFunction } from "react-router";
+import { useLoaderData } from "react-router";
+import { getLegalContactConfig } from "../utils/legalConfig.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -11,7 +13,16 @@ export const meta: MetaFunction = () => {
   ];
 };
 
+export const loader = async () => {
+  return {
+    legal: getLegalContactConfig(),
+  };
+};
+
 export default function PrivacyPolicy() {
+  const { legal } = useLoaderData<typeof loader>();
+  const operatorName = legal.legalEntityName || "Image Optimizer";
+
   return (
     <div
       style={{
@@ -69,7 +80,7 @@ export default function PrivacyPolicy() {
           Privacy Policy
         </h1>
         <p style={{ fontSize: "16px", color: "#64748b", marginBottom: "32px" }}>
-          This Privacy Policy explains how <strong>[OWNER MUST PROVIDE BUSINESS LEGAL NAME]</strong> ("we", "us", or "our") collects, uses, processes, and safeguards information when you install and use the <strong>Image Optimizer</strong> application ("the App") on the Shopify platform.
+          This Privacy Policy explains how <strong>{operatorName}</strong> (&quot;we&quot;, &quot;us&quot;, or &quot;our&quot;) collects, uses, processes, and safeguards information when you install and use the <strong>Image Optimizer</strong> application (&quot;the App&quot;) on the Shopify platform.
         </p>
 
         <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "24px" }}>
@@ -144,9 +155,9 @@ export default function PrivacyPolicy() {
             We implement strict security standards:
           </p>
           <ul style={{ paddingLeft: "24px", fontSize: "15px", color: "#334155", marginBottom: "16px" }}>
-            <li>All external network requests occur exclusively over TLS 1.3 / HTTPS.</li>
-            <li>Shopify OAuth tokens are protected via modern rotating refresh tokens.</li>
-            <li>Strict multi-tenant shop isolation ensures no store can ever view or modify another store's assets or analytics.</li>
+            <li>All external network requests occur over encrypted HTTPS / TLS connections.</li>
+            <li>Shopify OAuth tokens are protected via rotating offline access tokens where enabled.</li>
+            <li>Strict multi-tenant shop isolation ensures no store can ever view or modify another store&apos;s assets or analytics.</li>
             <li>Server-side request forgery (SSRF) filters and decompression bomb bounds protect server infrastructure.</li>
           </ul>
 
@@ -169,7 +180,7 @@ export default function PrivacyPolicy() {
             6. Changes to this Privacy Policy
           </h2>
           <p style={{ fontSize: "15px", color: "#334155", marginBottom: "16px" }}>
-            We may update this Privacy Policy from time to time to reflect operational or regulatory changes. Any modifications will be posted directly to this page with an updated "Last Updated" date.
+            We may update this Privacy Policy from time to time to reflect operational or regulatory changes. Any modifications will be posted directly to this page with an updated &quot;Last Updated&quot; date.
           </p>
 
           {/* Section 7 */}
@@ -189,15 +200,24 @@ export default function PrivacyPolicy() {
               color: "#1e293b",
             }}
           >
-            <div><strong>Company Name:</strong> [OWNER MUST PROVIDE BUSINESS LEGAL NAME]</div>
-            <div style={{ marginTop: "4px" }}><strong>Contact Email:</strong> [OWNER MUST PROVIDE SUPPORT EMAIL]</div>
-            <div style={{ marginTop: "4px" }}><strong>Physical Address:</strong> [OWNER MUST PROVIDE BUSINESS ADDRESS]</div>
+            <div><strong>Application Operator:</strong> {operatorName}</div>
+            {legal.supportEmail && (
+              <div style={{ marginTop: "4px" }}><strong>Contact Email:</strong> {legal.supportEmail}</div>
+            )}
+            {legal.businessAddress && (
+              <div style={{ marginTop: "4px" }}><strong>Physical Address:</strong> {legal.businessAddress}</div>
+            )}
+            {!legal.supportEmail && (
+              <div style={{ marginTop: "4px" }}>
+                <strong>Support Channel:</strong> Please reach out via the support details listed on the Image Optimizer app listing in Shopify Admin.
+              </div>
+            )}
           </div>
         </div>
 
         {/* Footer */}
         <div style={{ marginTop: "40px", paddingTop: "20px", borderTop: "1px solid #e2e8f0", textAlign: "center", fontSize: "13px", color: "#94a3b8" }}>
-          &copy; {new Date().getFullYear()} [OWNER MUST PROVIDE BUSINESS LEGAL NAME]. All rights reserved.
+          &copy; {new Date().getFullYear()} {operatorName}. All rights reserved.
         </div>
       </div>
     </div>

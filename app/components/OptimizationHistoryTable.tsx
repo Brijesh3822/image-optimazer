@@ -219,7 +219,7 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => handleFilterChange(tab.id as any)}
+                  onClick={() => handleFilterChange(tab.id as "ALL" | "COMPLETED" | "FAILED" | "SKIPPED")}
                   style={{
                     padding: "5px 12px",
                     borderRadius: "9999px",

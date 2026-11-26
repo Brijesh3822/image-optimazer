@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import type { DateRangePreset } from "../../services/analytics.server";
 import { SelectDropdown, type DropdownOption } from "./SelectDropdown";
-import { Clock, Check } from "./Icons";
+import { Clock } from "./Icons";
 import { Button } from "./Button";
 
 export interface DateRangeSelectorProps {
@@ -93,10 +93,11 @@ export const DateRangeSelector: React.FC<DateRangeSelectorProps> = ({
 
             <form onSubmit={handleApplyCustom} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#334155", marginBottom: "4px" }}>
+                <label htmlFor="date-range-from" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#334155", marginBottom: "4px" }}>
                   Start Date (From)
                 </label>
                 <input
+                  id="date-range-from"
                   type="date"
                   value={customFrom}
                   onChange={(e) => setCustomFrom(e.target.value)}
@@ -112,10 +113,11 @@ export const DateRangeSelector: React.FC<DateRangeSelectorProps> = ({
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#334155", marginBottom: "4px" }}>
+                <label htmlFor="date-range-to" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#334155", marginBottom: "4px" }}>
                   End Date (To)
                 </label>
                 <input
+                  id="date-range-to"
                   type="date"
                   value={customTo}
                   onChange={(e) => setCustomTo(e.target.value)}

@@ -15,20 +15,17 @@ import {
   AlertCircle,
   RefreshCw,
   X,
-  Loader2,
-  ShieldCheck,
 } from "./ui/Icons";
 import { Button } from "./ui/Button";
 
 interface BillingCardProps {
   usage: MonthlyUsageInfo;
-  shopDomain: string;
+  shopDomain?: string;
   onPlanChanged?: () => void;
 }
 
 export const BillingCard: React.FC<BillingCardProps> = ({
   usage: initialUsage,
-  shopDomain,
   onPlanChanged,
 }) => {
   const [usage, setUsage] = useState<MonthlyUsageInfo>(initialUsage);
@@ -72,9 +69,9 @@ export const BillingCard: React.FC<BillingCardProps> = ({
         setMessage({ type: "success", text: `Successfully updated plan to ${planTier}.` });
         if (onPlanChanged) onPlanChanged();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("[BillingCard] Upgrade error:", err);
-      setMessage({ type: "error", text: err?.message || "Failed to initiate subscription." });
+      setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to initiate subscription." });
     } finally {
       setLoadingAction(null);
     }
@@ -109,9 +106,9 @@ export const BillingCard: React.FC<BillingCardProps> = ({
       }
 
       if (onPlanChanged) onPlanChanged();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("[BillingCard] Cancel error:", err);
-      setMessage({ type: "error", text: err?.message || "Failed to cancel subscription." });
+      setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to cancel subscription." });
     } finally {
       setLoadingAction(null);
     }
@@ -128,7 +125,7 @@ export const BillingCard: React.FC<BillingCardProps> = ({
         setMessage({ type: "success", text: "Subscription status synchronized with Shopify." });
         if (onPlanChanged) onPlanChanged();
       }
-    } catch (err: any) {
+    } catch {
       setMessage({ type: "error", text: "Failed to synchronize billing state." });
     } finally {
       setLoadingAction(null);
@@ -287,7 +284,7 @@ export const BillingCard: React.FC<BillingCardProps> = ({
           }}
         >
           <Sparkles size={16} color="#ca8a04" />
-          <span>You've used {usage.percentage}% of your monthly optimization quota ({usage.used} / {usage.limit} images).</span>
+          <span>You&apos;ve used {usage.percentage}% of your monthly optimization quota ({usage.used} / {usage.limit} images).</span>
         </div>
       ) : null}
 
@@ -421,7 +418,7 @@ export const BillingCard: React.FC<BillingCardProps> = ({
           Available Subscription Plans
         </div>
         <div style={{ fontSize: "13px", color: "#64748b", marginBottom: "16px" }}>
-          Choose the ideal plan tailored to your store's image volume and automation needs.
+          Choose the ideal plan tailored to your store&apos;s image volume and automation needs.
         </div>
 
         <div

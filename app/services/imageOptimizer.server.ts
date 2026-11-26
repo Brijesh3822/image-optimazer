@@ -68,6 +68,22 @@ export type OptimizeImageResult =
   | OptimizeImageSuccessResult
   | OptimizeImageFailureResult;
 
+const IMAGE_MIME_TYPES: Record<string, string> = {
+  webp: "image/webp",
+  png: "image/png",
+  avif: "image/avif",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+};
+
+/**
+ * Resolves the canonical MIME type for a supported image format.
+ */
+export function getImageMimeType(format?: string | null): string {
+  const normalized = format?.toLowerCase().trim().replace(/^\./, "") || "";
+  return IMAGE_MIME_TYPES[normalized] || "image/jpeg";
+}
+
 /**
  * Checks if the given format is in our supported list (jpeg, jpg, png, webp, avif).
  */
@@ -97,64 +113,87 @@ export async function downloadImage(
   url: string,
   timeoutMs: number = DEFAULT_OPTIMIZER_CONFIG.downloadTimeoutMs
 ): Promise<Buffer> {
-  // 1. SSRF Validation
-  const ssrfCheck = validateSafeDownloadUrl(url);
-  if (!ssrfCheck.valid || !ssrfCheck.parsedUrl) {
-    throw new Error(ssrfCheck.error || `Invalid or unsafe image URL: ${url}`);
-  }
-  const parsedUrl = ssrfCheck.parsedUrl;
-
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(parsedUrl.toString(), {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Shopify-Image-Optimizer/1.0",
-        Accept: "image/webp,image/png,image/jpeg,image/*;q=0.8",
-      },
-    });
+    let currentUrl = url;
+    let redirectCount = 0;
+    const MAX_REDIRECTS = 5;
 
-    if (!response.ok) {
-      if (response.status === 404) {
-        throw new Error(`Image not found at URL (HTTP 404): ${url}`);
+    while (redirectCount <= MAX_REDIRECTS) {
+      // 1. SSRF Validation for the current URL (checks every redirect hop)
+      const ssrfCheck = validateSafeDownloadUrl(currentUrl);
+      if (!ssrfCheck.valid || !ssrfCheck.parsedUrl) {
+        throw new Error(ssrfCheck.error || `Invalid or unsafe image URL: ${currentUrl}`);
       }
-      throw new Error(
-        `Failed to download image from CDN (HTTP ${response.status} ${response.statusText})`
-      );
+
+      const response = await fetch(ssrfCheck.parsedUrl.toString(), {
+        signal: controller.signal,
+        redirect: "manual",
+        headers: {
+          "User-Agent": "Shopify-Image-Optimizer/1.0",
+          Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8",
+        },
+      });
+
+      // Handle HTTP redirects (301, 302, 303, 307, 308)
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) {
+          throw new Error(`Redirect response from ${currentUrl} missing Location header.`);
+        }
+        redirectCount++;
+        if (redirectCount > MAX_REDIRECTS) {
+          throw new Error(`Too many redirects (limit: ${MAX_REDIRECTS}) while downloading image.`);
+        }
+        // Resolve relative redirect against currentUrl
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+
+      if (!response.ok) {
+        if (response.status === 404) {
+          throw new Error(`Image not found at URL (HTTP 404): ${url}`);
+        }
+        throw new Error(
+          `Failed to download image from CDN (HTTP ${response.status} ${response.statusText})`
+        );
+      }
+
+      const contentType = response.headers.get("content-type") || "";
+      // If content-type explicitly indicates video, pdf, html, etc., reject early
+      if (
+        contentType.includes("text/html") ||
+        contentType.includes("application/json") ||
+        contentType.includes("application/pdf") ||
+        contentType.includes("video/") ||
+        contentType.includes("model/")
+      ) {
+        throw new Error(
+          `Unsupported content-type '${contentType}'. Only images (JPEG, PNG, WEBP, AVIF) are supported.`
+        );
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+
+      if (buffer.length === 0) {
+        throw new Error("Downloaded image buffer is empty (0 bytes).");
+      }
+
+      if (buffer.length > DEFAULT_OPTIMIZER_CONFIG.maxFileSizeBytes) {
+        throw new Error(
+          `Image size (${(buffer.length / 1024 / 1024).toFixed(1)}MB) exceeds maximum limit of ${DEFAULT_OPTIMIZER_CONFIG.maxFileSizeBytes / 1024 / 1024}MB.`
+        );
+      }
+
+      return buffer;
     }
 
-    const contentType = response.headers.get("content-type") || "";
-    // If content-type explicitly indicates video, pdf, html, etc., reject early
-    if (
-      contentType.includes("text/html") ||
-      contentType.includes("application/json") ||
-      contentType.includes("application/pdf") ||
-      contentType.includes("video/") ||
-      contentType.includes("model/")
-    ) {
-      throw new Error(
-        `Unsupported content-type '${contentType}'. Only images (JPEG, PNG, WEBP) are supported.`
-      );
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    if (buffer.length === 0) {
-      throw new Error("Downloaded image buffer is empty (0 bytes).");
-    }
-
-    if (buffer.length > DEFAULT_OPTIMIZER_CONFIG.maxFileSizeBytes) {
-      throw new Error(
-        `Image size (${(buffer.length / 1024 / 1024).toFixed(1)}MB) exceeds maximum limit of ${DEFAULT_OPTIMIZER_CONFIG.maxFileSizeBytes / 1024 / 1024}MB.`
-      );
-    }
-
-    return buffer;
-  } catch (error: any) {
-    if (error.name === "AbortError") {
+    throw new Error(`Too many redirects (limit: ${MAX_REDIRECTS}) while downloading image.`);
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === "AbortError") {
       throw new Error(`Image download timed out after ${timeoutMs}ms.`);
     }
     throw error;
@@ -193,8 +232,9 @@ export async function optimizeBuffer(
   let metadata: Metadata;
   try {
     metadata = await sharp(inputBuffer).metadata();
-  } catch (err: any) {
-    console.error(`[ImageOptimizer] Failed to read metadata for ${fileName}:`, err?.message);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Metadata read error";
+    console.error(`[ImageOptimizer] Failed to read metadata for ${fileName}:`, errMsg);
     return {
       success: false,
       error: `Invalid or corrupted image format. Could not decode image data.`,
@@ -344,11 +384,12 @@ export async function optimizeBuffer(
       optimizedFormat,
       optimizedBuffer,
     };
-  } catch (error: any) {
-    console.error(`[ImageOptimizer] Sharp processing error for ${fileName}:`, error?.message);
+  } catch (error: unknown) {
+    const errorMsg = error instanceof Error ? error.message : "Unknown error";
+    console.error(`[ImageOptimizer] Sharp processing error for ${fileName}:`, errorMsg);
     return {
       success: false,
-      error: `Sharp image processing failed: ${error?.message || "Unknown error"}`,
+      error: `Sharp image processing failed: ${errorMsg}`,
       originalFileName: fileName,
       originalSize,
       originalWidth,
@@ -379,14 +420,15 @@ export async function optimizeImage(
   let downloadedBuffer: Buffer;
   try {
     downloadedBuffer = await downloadImage(imageUrl);
-  } catch (downloadError: any) {
+  } catch (downloadError: unknown) {
+    const downloadMsg = downloadError instanceof Error ? downloadError.message : "Failed to download image from the provided URL.";
     console.error(
       `[ImageOptimizer] Download error for URL (${imageUrl}):`,
-      downloadError?.message
+      downloadMsg
     );
     return {
       success: false,
-      error: downloadError?.message || "Failed to download image from the provided URL.",
+      error: downloadMsg,
       originalFileName: safeFileName,
     };
   }

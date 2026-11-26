@@ -30,7 +30,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       where: { shop: shopDomain },
     });
 
-    const optimizationsMap: Record<string, any> = {};
+    const optimizationsMap: Record<string, {
+      savedBytes: number;
+      savedPercentage: number;
+      originalSize: number;
+      optimizedUrl: string | null;
+      optimizedSize: number;
+      optimizedFormat: string | null;
+      status: string;
+    }> = {};
     for (const opt of optimizations) {
       optimizationsMap[opt.fileId] = {
         savedBytes: opt.savedBytes,
@@ -44,7 +52,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
 
     return Response.json({ success: true, queueStats: stats, optimizationsMap });
-  } catch (err: any) {
+  } catch {
     return Response.json(
       { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Authentication failed." },
       { status: 401 }
@@ -60,16 +68,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let admin: any;
-  let session: any;
+  let admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"];
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     admin = authResult.admin;
     session = authResult.session;
-  } catch (authErr: any) {
-    console.error("[SyncProductsAPI] Auth failed:", authErr?.message);
+  } catch (authErr: unknown) {
+    const message = authErr instanceof Error ? authErr.message : "Shopify authentication expired or invalid.";
+    console.error("[SyncProductsAPI] Auth failed:", message);
     return Response.json(
-      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Shopify authentication expired or invalid." },
+      {
+        success: false,
+        code: "SHOPIFY_AUTH_ERROR",
+        error: "Shopify authentication expired or invalid. Please refresh the page.",
+      },
       { status: 401 }
     );
   }
@@ -85,11 +98,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return createRateLimitResponse(rateLimit);
   }
 
-  let body: any = {};
+  let body: Record<string, unknown> = {};
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     }
   } catch {
     body = {};
@@ -168,7 +181,41 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         }
       );
 
-      const json = (await response.json()) as any;
+      interface MediaNodeItem {
+        id: string;
+        image?: {
+          id?: string;
+          url?: string;
+          width?: number | null;
+          height?: number | null;
+          altText?: string | null;
+        } | null;
+      }
+      interface ImageNodeItem {
+        id: string;
+        url: string;
+        width?: number | null;
+        height?: number | null;
+        altText?: string | null;
+      }
+      interface ProductsGraphQLResponse {
+        data?: {
+          products?: {
+            pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+            nodes?: Array<{
+              id: string;
+              title: string;
+              handle?: string;
+              status?: string;
+              vendor?: string;
+              productType?: string;
+              media?: { nodes?: MediaNodeItem[] };
+              images?: { nodes?: ImageNodeItem[] };
+            }>;
+          };
+        };
+      }
+      const json = (await response.json()) as ProductsGraphQLResponse;
       const productsData = json?.data?.products;
       const productNodes = productsData?.nodes || [];
 
@@ -209,7 +256,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           if (img.id && img.url && !detectedMap.has(img.id)) {
             // Check if any media node matches this image's URL
             const matchedMedia = mediaNodes.find(
-              (m: any) => m.image?.url?.split("?")[0] === img.url?.split("?")[0]
+              (m: MediaNodeItem) => m.image?.url?.split("?")[0] === img.url?.split("?")[0]
             );
             detectedMap.set(img.id, {
               shopifyImageId: img.id,
@@ -401,7 +448,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           }
         );
 
-        const filesJson = (await filesResponse.json()) as any;
+        interface FilesGraphQLResponse {
+          data?: {
+            files?: {
+              pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+              edges?: Array<{
+                node?: {
+                  id?: string;
+                  image?: {
+                    url?: string;
+                    width?: number | null;
+                    height?: number | null;
+                  } | null;
+                };
+              }>;
+            };
+          };
+        }
+        const filesJson = (await filesResponse.json()) as FilesGraphQLResponse;
         const fileEdges = filesJson?.data?.files?.edges || [];
 
         for (const edge of fileEdges) {
@@ -496,10 +560,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       jobsQueued: totalJobsQueued,
       queueStats: updatedStats,
     });
-  } catch (err: any) {
-    console.error("[SyncProductsAPI] Sync failed:", err);
+  } catch (err: unknown) {
+    const rawError = err instanceof Error ? err.message : "Failed to synchronize store products.";
+    console.error("[SyncProductsAPI] Sync failed:", rawError);
     return Response.json(
-      { success: false, error: err?.message || "Failed to synchronize store products." },
+      { success: false, error: sanitizeErrorMessage(rawError, "Failed to synchronize store products.") },
       { status: 500 }
     );
   }

@@ -25,19 +25,17 @@ import {
   TrendingUp,
   RefreshCw,
   AlertCircle,
-  CheckCircle2,
 } from "./ui/Icons";
 import { Button } from "./ui/Button";
 
 interface AnalyticsDashboardProps {
   initialAnalytics?: AnalyticsResponse | null;
-  shopDomain: string;
+  shopDomain?: string;
   isQueueRunning?: boolean;
 }
 
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   initialAnalytics,
-  shopDomain: _shopDomain,
   isQueueRunning = false,
 }) => {
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(initialAnalytics || null);
@@ -83,10 +81,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         } else {
           throw new Error(data.error || "Failed to load analytics");
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("[AnalyticsDashboard] Fetch failed:", err);
         if (!silent) {
-          setError(err?.message || "Unable to load analytics data.");
+          setError(err instanceof Error ? err.message : "Unable to load analytics data.");
         }
       } finally {
         setLoading(false);

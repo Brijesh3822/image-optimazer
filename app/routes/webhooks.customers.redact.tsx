@@ -12,15 +12,20 @@ import { authenticate } from "../shopify.server";
  * that no customer records exist to be redacted.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
-  let authContext: any;
+  let authContext;
   try {
     authContext = await authenticate.webhook(request);
-  } catch (authErr: any) {
-    console.error("[GDPR] customers/redact signature verification failed:", authErr?.message || "Invalid signature");
+  } catch (authErr: unknown) {
+    const msg = authErr instanceof Error ? authErr.message : "Invalid signature";
+    console.error("[GDPR] customers/redact signature verification failed:", msg);
     return new Response(null, { status: 401 });
   }
 
-  const { shop, topic, payload } = authContext;
+  const { shop, topic, payload } = authContext as {
+    shop: string;
+    topic: string;
+    payload?: { customer?: { id?: string | number } };
+  };
   console.log(`[GDPR] Received ${topic} for ${shop}`);
 
   const customerId = payload?.customer?.id;

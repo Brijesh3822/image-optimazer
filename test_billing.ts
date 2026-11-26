@@ -217,12 +217,16 @@ async function runAllBillingTests() {
       `Settings validation returned descriptive error: ${saveOnFreeResult.error}`
     );
 
+type MockAdminClient = {
+  graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response>;
+};
+
     // -----------------------------------------------------------------
     // TEST 10: Pro Subscription Creation GraphQL Mutation & Confirmation URL
     // -----------------------------------------------------------------
     console.log("\n[TEST 10] Pro Subscription Creation GraphQL Mutation");
     const timestamp = Date.now();
-    const mockAdminSuccess = {
+    const mockAdminSuccess: MockAdminClient = {
       graphql: async () => {
         return {
           json: async () => ({
@@ -242,7 +246,7 @@ async function runAllBillingTests() {
       },
     };
 
-    const createProResult = await createShopifySubscription(mockAdminSuccess as any, TEST_SHOP_A, "PRO");
+    const createProResult = await createShopifySubscription(mockAdminSuccess, TEST_SHOP_A, "PRO");
     assert(createProResult.success === true, "Subscription creation returned success");
     assert(Boolean(createProResult.confirmationUrl), `Confirmation URL returned: ${createProResult.confirmationUrl}`);
 
@@ -254,14 +258,14 @@ async function runAllBillingTests() {
     // TEST 11: Growth Subscription Creation GraphQL Mutation
     // -----------------------------------------------------------------
     console.log("\n[TEST 11] Growth Subscription Creation GraphQL Mutation");
-    const createGrowthResult = await createShopifySubscription(mockAdminSuccess as any, TEST_SHOP_A, "GROWTH");
+    const createGrowthResult = await createShopifySubscription(mockAdminSuccess, TEST_SHOP_A, "GROWTH");
     assert(createGrowthResult.success === true, "Growth subscription creation returned success");
 
     // -----------------------------------------------------------------
     // TEST 12: Active Subscription Status Sync
     // -----------------------------------------------------------------
     console.log("\n[TEST 12] Active Subscription Status Sync");
-    const mockAdminSync = {
+    const mockAdminSync: MockAdminClient = {
       graphql: async () => {
         return {
           json: async () => ({
@@ -296,7 +300,7 @@ async function runAllBillingTests() {
       },
     };
 
-    const syncResult = await syncSubscription(mockAdminSync as any, TEST_SHOP_A);
+    const syncResult = await syncSubscription(mockAdminSync, TEST_SHOP_A);
     assert(syncResult.plan === "PRO" && syncResult.status === "ACTIVE", "Subscription synced to ACTIVE PRO");
 
     // Verify usage on PRO plan (limit is 1000, used is 100, remaining is 900)
@@ -326,7 +330,7 @@ async function runAllBillingTests() {
     // TEST 13: Subscription Cancellation Transition Back to Free Plan
     // -----------------------------------------------------------------
     console.log("\n[TEST 13] Subscription Cancellation Transition Back to Free Plan");
-    const mockAdminCancel = {
+    const mockAdminCancel: MockAdminClient = {
       graphql: async () => {
         return {
           json: async () => ({
@@ -341,7 +345,7 @@ async function runAllBillingTests() {
       },
     };
 
-    const cancelResult = await cancelShopifySubscription(mockAdminCancel as any, TEST_SHOP_A);
+    const cancelResult = await cancelShopifySubscription(mockAdminCancel, TEST_SHOP_A);
     assert(cancelResult.success === true, "Cancel operation succeeded");
 
     const subCancelled = await prisma.subscription.findUnique({ where: { shopId: shopA.id } });
@@ -436,7 +440,7 @@ async function runAllBillingTests() {
     });
     console.log("  Cleaned up all test artifacts.");
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("❌ Exception during test suite execution:", error);
     testsFailed++;
   }

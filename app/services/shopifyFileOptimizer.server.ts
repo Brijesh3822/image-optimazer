@@ -1,6 +1,7 @@
 import prisma from "../db.server";
 import {
   optimizeImage,
+  getImageMimeType,
   type TargetImageFormat,
   type OptimizeImageSuccessResult,
 } from "./imageOptimizer.server";
@@ -123,12 +124,7 @@ export async function performShopifyStagedUpload(
   admin: OptimizeAndReplaceInput["admin"],
   optimized: OptimizeImageSuccessResult
 ): Promise<string> {
-  const mimeType =
-    optimized.optimizedFormat === "webp"
-      ? "image/webp"
-      : optimized.optimizedFormat === "png"
-        ? "image/png"
-        : "image/jpeg";
+  const mimeType = getImageMimeType(optimized.optimizedFormat);
 
   // 1. Request Staged Upload URL from Shopify Admin GraphQL
   const stagedResponse = await admin.graphql(
@@ -332,6 +328,26 @@ export async function pollFileUntilReady(
   throw new Error("shopify_processing_timeout");
 }
 
+interface ProductMediaGraphQLNode {
+  id: string;
+  mediaContentType?: string;
+  image?: {
+    id: string;
+    url: string;
+  } | null;
+}
+
+interface ProductMediaGraphQLResponse {
+  data?: {
+    product?: {
+      id: string;
+      media?: {
+        nodes: ProductMediaGraphQLNode[];
+      };
+    };
+  };
+}
+
 /**
  * Resolves the underlying MediaImage GID (gid://shopify/MediaImage/...) for a product image.
  * Matches by ProductImage GID, Media ID, or normalized CDN URL.
@@ -375,7 +391,7 @@ export async function resolveShopifyMediaId(
       }
     );
 
-    const json = (await response.json()) as any;
+    const json = (await response.json()) as ProductMediaGraphQLResponse;
     const nodes = json?.data?.product?.media?.nodes;
     if (!Array.isArray(nodes) || nodes.length === 0) {
       return null;
@@ -405,15 +421,16 @@ export async function resolveShopifyMediaId(
 
     // 3. Fallback: if only one MediaImage node exists on the product, return it
     const imageNodes = nodes.filter(
-      (n: any) => n.id && (n.mediaContentType === "IMAGE" || n.image)
+      (n: ProductMediaGraphQLNode) => n.id && (n.mediaContentType === "IMAGE" || n.image)
     );
     if (imageNodes.length === 1 && imageNodes[0].id) {
       return imageNodes[0].id;
     }
 
     return null;
-  } catch (err: any) {
-    console.error("[ShopifyFileOptimizer] Failed to resolve MediaImage ID:", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    console.error("[ShopifyFileOptimizer] Failed to resolve MediaImage ID:", msg);
     return null;
   }
 }
@@ -469,10 +486,11 @@ export async function getGrantedShopifyScopes(
 
     const scopes = json.data?.currentAppInstallation?.accessScopes || [];
     return scopes.map((s) => s.handle.toLowerCase());
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
     console.error(
       "[ShopifyFileOptimizer] Failed to query currentAppInstallation accessScopes:",
-      err?.message
+      msg
     );
     return [];
   }
@@ -532,8 +550,9 @@ export async function checkShopifyFileScopes(
           }
         : {}),
     };
-  } catch (err: any) {
-    console.error("[ImageOptimizer] Error checking scopes:", err?.message);
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : "Failed to check Shopify scopes.";
+    console.error("[ImageOptimizer] Error checking scopes:", errorMsg);
     return {
       success: false,
       hasWriteFiles: false,
@@ -541,7 +560,7 @@ export async function checkShopifyFileScopes(
       scopes: [],
       error: {
         code: "SHOPIFY_API_ERROR",
-        message: err?.message || "Failed to check Shopify scopes.",
+        message: errorMsg,
       },
       reauthUrl,
     };
@@ -626,7 +645,7 @@ export async function optimizeAndReplaceShopifyFile(
       imageUrl,
       fileName: fileName || "image",
       options: {
-        format: targetFormat as any,
+        format: targetFormat as TargetImageFormat,
         quality: targetQuality,
         width: targetWidth,
       },
@@ -715,8 +734,9 @@ export async function optimizeAndReplaceShopifyFile(
     let resourceUrl: string;
     try {
       resourceUrl = await performShopifyStagedUpload(admin, optResult);
-    } catch (uploadErr: any) {
-      console.error(`[ImageOptimizer] Staged upload error for ${fileId}:`, uploadErr?.message);
+    } catch (uploadErr: unknown) {
+      const uploadErrMsg = uploadErr instanceof Error ? uploadErr.message : "Staged upload failed";
+      console.error(`[ImageOptimizer] Staged upload error for ${fileId}:`, uploadErrMsg);
       await prisma.imageOptimization.upsert({
         where: { shop_fileId: { shop, fileId } },
         create: {
@@ -729,17 +749,17 @@ export async function optimizeAndReplaceShopifyFile(
           savedBytes: 0,
           savedPercentage: 0,
           status: "FAILED",
-          errorMessage: uploadErr?.message || "Staged upload failed",
+          errorMessage: uploadErrMsg,
         },
         update: {
           status: "FAILED",
-          errorMessage: uploadErr?.message || "Staged upload failed",
+          errorMessage: uploadErrMsg,
         },
       }).catch(() => {});
 
       return {
         success: false,
-        error: uploadErr?.message || "Failed to upload the optimized image to Shopify storage.",
+        error: uploadErrMsg,
         reason: "staged_upload_failed",
       };
     }
@@ -748,8 +768,9 @@ export async function optimizeAndReplaceShopifyFile(
     console.log(`[ImageOptimizer] Updating Shopify file ${fileId} via fileUpdate mutation...`);
     try {
       await updateShopifyFile(admin, fileId, resourceUrl, altText);
-    } catch (updateErr: any) {
-      console.error(`[ImageOptimizer] fileUpdate error for ${fileId}:`, updateErr?.message);
+    } catch (updateErr: unknown) {
+      const updateErrMsg = updateErr instanceof Error ? updateErr.message : "File update failed";
+      console.error(`[ImageOptimizer] fileUpdate error for ${fileId}:`, updateErrMsg);
       await prisma.imageOptimization.upsert({
         where: { shop_fileId: { shop, fileId } },
         create: {
@@ -762,17 +783,17 @@ export async function optimizeAndReplaceShopifyFile(
           savedBytes: 0,
           savedPercentage: 0,
           status: "FAILED",
-          errorMessage: updateErr?.message || "File update failed",
+          errorMessage: updateErrMsg,
         },
         update: {
           status: "FAILED",
-          errorMessage: updateErr?.message || "File update failed",
+          errorMessage: updateErrMsg,
         },
       }).catch(() => {});
 
       return {
         success: false,
-        error: updateErr?.message || "Shopify rejected the file update.",
+        error: updateErrMsg,
         reason: "file_update_failed",
       };
     }
@@ -782,8 +803,9 @@ export async function optimizeAndReplaceShopifyFile(
     let verifiedNode: { url: string; width: number; height: number; fileStatus: string };
     try {
       verifiedNode = await pollFileUntilReady(admin, fileId);
-    } catch (pollErr: any) {
-      console.error(`[ImageOptimizer] Processing error for ${fileId}:`, pollErr?.message);
+    } catch (pollErr: unknown) {
+      const pollErrMsg = pollErr instanceof Error ? pollErr.message : "Shopify processing failed";
+      console.error(`[ImageOptimizer] Processing error for ${fileId}:`, pollErrMsg);
       await prisma.imageOptimization.upsert({
         where: { shop_fileId: { shop, fileId } },
         create: {
@@ -796,15 +818,15 @@ export async function optimizeAndReplaceShopifyFile(
           savedBytes: 0,
           savedPercentage: 0,
           status: "FAILED",
-          errorMessage: pollErr?.message || "Shopify processing failed",
+          errorMessage: pollErrMsg,
         },
         update: {
           status: "FAILED",
-          errorMessage: pollErr?.message || "Shopify processing failed",
+          errorMessage: pollErrMsg,
         },
       }).catch(() => {});
 
-      if (pollErr?.message === "shopify_processing_timeout") {
+      if (pollErrMsg === "shopify_processing_timeout") {
         return {
           success: false,
           error: "Shopify image processing timed out. The file may still be processing in the background.",
@@ -813,7 +835,7 @@ export async function optimizeAndReplaceShopifyFile(
       }
       return {
         success: false,
-        error: pollErr?.message || "Shopify image processing failed.",
+        error: pollErrMsg,
         reason: "shopify_processing_failed",
       };
     }
@@ -868,8 +890,9 @@ export async function optimizeAndReplaceShopifyFile(
         },
       });
       console.log(`[ImageOptimizer] Recorded optimization to database for ${fileId}`);
-    } catch (dbErr: any) {
-      console.error(`[ImageOptimizer] Prisma record saving failed for ${fileId}:`, dbErr?.message);
+    } catch (dbErr: unknown) {
+      const dbErrMsg = dbErr instanceof Error ? dbErr.message : "DB error";
+      console.error(`[ImageOptimizer] Prisma record saving failed for ${fileId}:`, dbErrMsg);
     }
 
     console.log(`[ImageOptimizer] Optimization completed successfully for file: ${fileId}`);

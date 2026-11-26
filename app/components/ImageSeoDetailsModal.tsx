@@ -37,12 +37,7 @@ export const ImageSeoDetailsModal: React.FC<ImageSeoDetailsModalProps> = ({
     <div
       style={{
         position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(15, 23, 42, 0.65)",
-        backdropFilter: "blur(4px)",
+        inset: 0,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -50,10 +45,29 @@ export const ImageSeoDetailsModal: React.FC<ImageSeoDetailsModalProps> = ({
         padding: "20px",
         fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       }}
-      onClick={onClose}
     >
+      {/* Backdrop */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Close modal"
+        onClick={onClose}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === "Escape") onClose();
+        }}
         style={{
+          position: "fixed",
+          inset: 0,
+          backgroundColor: "rgba(15, 23, 42, 0.65)",
+          backdropFilter: "blur(4px)",
+        }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{
+          position: "relative",
+          zIndex: 10000,
           background: "#ffffff",
           borderRadius: "20px",
           width: "100%",
@@ -64,7 +78,6 @@ export const ImageSeoDetailsModal: React.FC<ImageSeoDetailsModalProps> = ({
           display: "flex",
           flexDirection: "column",
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
@@ -151,7 +164,7 @@ export const ImageSeoDetailsModal: React.FC<ImageSeoDetailsModalProps> = ({
               <div style={{ marginBottom: "6px" }}>
                 <strong>Alt Text:</strong>{" "}
                 {file.alt ? (
-                  <span style={{ color: "#059669", fontWeight: 600 }}>"{file.alt}"</span>
+                  <span style={{ color: "#059669", fontWeight: 600 }}>&quot;{file.alt}&quot;</span>
                 ) : (
                   <span style={{ color: "#dc2626", fontWeight: 700 }}>Missing (0/40 pts)</span>
                 )}

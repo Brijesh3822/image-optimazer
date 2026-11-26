@@ -1,4 +1,6 @@
 import type { MetaFunction } from "react-router";
+import { useLoaderData } from "react-router";
+import { getLegalContactConfig } from "../utils/legalConfig.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -11,7 +13,16 @@ export const meta: MetaFunction = () => {
   ];
 };
 
+export const loader = async () => {
+  return {
+    legal: getLegalContactConfig(),
+  };
+};
+
 export default function SupportPage() {
+  const { legal } = useLoaderData<typeof loader>();
+  const operatorName = legal.legalEntityName || "Image Optimizer";
+
   return (
     <div
       style={{
@@ -69,7 +80,7 @@ export default function SupportPage() {
           Image Optimizer Help & Documentation
         </h1>
         <p style={{ fontSize: "16px", color: "#64748b", marginBottom: "32px" }}>
-          Everything you need to know about optimizing your Shopify product images, configuring next-gen WebP/AVIF formats, and managing your store's image health.
+          Everything you need to know about optimizing your Shopify product images, configuring next-gen WebP/AVIF formats, and managing your store&apos;s image health.
         </p>
 
         <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "24px" }}>
@@ -83,7 +94,7 @@ export default function SupportPage() {
                 Step 1: Check Your Image Health Score
               </div>
               <p style={{ fontSize: "14px", color: "#475569", margin: 0 }}>
-                Upon launching the app, the <strong>Overview</strong> dashboard analyzes your product images and calculates your store's Image Health score. It identifies heavy PNG and JPEG assets eligible for modern WebP compression.
+                Upon launching the app, the <strong>Overview</strong> dashboard analyzes your product images and calculates your store&apos;s Image Health score. It identifies heavy PNG and JPEG assets eligible for modern WebP compression.
               </p>
             </div>
 
@@ -134,7 +145,7 @@ export default function SupportPage() {
               Will optimizing images break my theme or links?
             </h3>
             <p style={{ fontSize: "14px", color: "#475569" }}>
-              No. Our app updates files in-place using Shopify's official Staged Uploads API. Your existing Shopify image URLs and theme liquid templates remain completely intact.
+              No. Our app updates files in-place using Shopify&apos;s official Staged Uploads API. Your existing Shopify image URLs and theme liquid templates remain completely intact.
             </p>
           </div>
 
@@ -174,15 +185,23 @@ export default function SupportPage() {
               color: "#1e293b",
             }}
           >
-            <div><strong>Support Desk Email:</strong> [OWNER MUST PROVIDE SUPPORT EMAIL]</div>
-            <div style={{ marginTop: "6px" }}><strong>Response Time:</strong> Within 24 business hours (Monday – Friday)</div>
-            <div style={{ marginTop: "6px" }}><strong>Company:</strong> [OWNER MUST PROVIDE BUSINESS LEGAL NAME]</div>
+            <div><strong>Application Operator:</strong> {operatorName}</div>
+            {legal.supportEmail ? (
+              <div style={{ marginTop: "6px" }}><strong>Support Desk Email:</strong> {legal.supportEmail}</div>
+            ) : (
+              <div style={{ marginTop: "6px" }}>
+                <strong>Support Channel:</strong> Please submit inquiries through the official support contact listed on the Image Optimizer app page in Shopify Admin.
+              </div>
+            )}
+            {legal.businessAddress && (
+              <div style={{ marginTop: "6px" }}><strong>Business Address:</strong> {legal.businessAddress}</div>
+            )}
           </div>
         </div>
 
         {/* Footer */}
         <div style={{ marginTop: "40px", paddingTop: "20px", borderTop: "1px solid #e2e8f0", textAlign: "center", fontSize: "13px", color: "#94a3b8" }}>
-          &copy; {new Date().getFullYear()} [OWNER MUST PROVIDE BUSINESS LEGAL NAME]. All rights reserved.
+          &copy; {new Date().getFullYear()} {operatorName}. All rights reserved.
         </div>
       </div>
     </div>

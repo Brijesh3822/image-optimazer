@@ -12,15 +12,20 @@ import { authenticate } from "../shopify.server";
  * HTTP 200 to acknowledge compliance without disclosing any sensitive records.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
-  let authContext: any;
+  let authContext;
   try {
     authContext = await authenticate.webhook(request);
-  } catch (authErr: any) {
-    console.error("[GDPR] customers/data_request signature verification failed:", authErr?.message || "Invalid signature");
+  } catch (authErr: unknown) {
+    const msg = authErr instanceof Error ? authErr.message : "Invalid signature";
+    console.error("[GDPR] customers/data_request signature verification failed:", msg);
     return new Response(null, { status: 401 });
   }
 
-  const { shop, topic, payload } = authContext;
+  const { shop, topic, payload } = authContext as {
+    shop: string;
+    topic: string;
+    payload?: { customer?: { id?: string | number }; data_request?: { id?: string | number } };
+  };
   console.log(`[GDPR] Received ${topic} for ${shop}`);
 
   // Safely extract request metadata without logging customer PII

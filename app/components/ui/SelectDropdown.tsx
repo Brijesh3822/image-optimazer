@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useId } from "react";
+import React, { useState, useRef, useEffect, useId, useCallback } from "react";
 import { ChevronDown, Check } from "./Icons";
 
 export interface DropdownOption {
@@ -44,17 +44,69 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+  const [effectiveAlign, setEffectiveAlign] = useState<"left" | "right">(align);
+  const [openDirection, setOpenDirection] = useState<"down" | "up">("down");
+
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const id = useId();
 
   const selectedOption = options.find((opt) => opt.value === value);
 
-  // Close dropdown on click outside
+  // Smart Collision Detection & Positioning (Horizontal & Vertical)
+  const calculatePosition = useCallback(() => {
+    if (!containerRef.current) return;
+
+    const rect = containerRef.current.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    // 1. Horizontal collision detection
+    const estimatedWidth = Math.max(rect.width, 220);
+    if (align === "left" && rect.left + estimatedWidth > viewportWidth - 12) {
+      setEffectiveAlign("right");
+    } else if (align === "right" && rect.right - estimatedWidth < 12) {
+      setEffectiveAlign("left");
+    } else {
+      setEffectiveAlign(align);
+    }
+
+    // 2. Vertical collision detection
+    const estimatedHeight = Math.min(options.length * 40 + 70, 270);
+    const spaceBelow = viewportHeight - rect.bottom;
+    const spaceAbove = rect.top;
+
+    if (spaceBelow < estimatedHeight && spaceAbove > spaceBelow) {
+      setOpenDirection("up");
+    } else {
+      setOpenDirection("down");
+    }
+  }, [align, options.length]);
+
+  // Handle position recalculation when opening or on resize/scroll
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleClickOutside = (event: MouseEvent) => {
+    calculatePosition();
+
+    const handleResizeOrScroll = () => {
+      calculatePosition();
+    };
+
+    window.addEventListener("resize", handleResizeOrScroll);
+    window.addEventListener("scroll", handleResizeOrScroll, true);
+
+    return () => {
+      window.removeEventListener("resize", handleResizeOrScroll);
+      window.removeEventListener("scroll", handleResizeOrScroll, true);
+    };
+  }, [isOpen, calculatePosition]);
+
+  // Close dropdown on click outside & Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
@@ -67,13 +119,30 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     };
 
     document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside, { passive: true });
     document.addEventListener("keydown", handleKeyDown);
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen]);
+
+  // Scroll focused or selected option into view when opened
+  useEffect(() => {
+    if (isOpen && listRef.current) {
+      const selectedIdx = options.findIndex((opt) => opt.value === value);
+      const targetIdx = focusedIndex >= 0 ? focusedIndex : selectedIdx;
+      if (targetIdx >= 0) {
+        setFocusedIndex(targetIdx);
+        const items = listRef.current.querySelectorAll('li[role="option"]');
+        if (items[targetIdx]) {
+          (items[targetIdx] as HTMLElement).scrollIntoView({ block: "nearest" });
+        }
+      }
+    }
+  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle keyboard navigation in list
   const handleTriggerKeyDown = (e: React.KeyboardEvent) => {
@@ -82,7 +151,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       setIsOpen(true);
-      setFocusedIndex(options.findIndex((opt) => opt.value === value));
+      const idx = options.findIndex((opt) => opt.value === value);
+      setFocusedIndex(idx >= 0 ? idx : 0);
     }
   };
 
@@ -108,7 +178,13 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     <div
       ref={containerRef}
       className={`relative inline-block ${className}`}
-      style={{ minWidth: minWidth || (size === "sm" ? "120px" : "150px") }}
+      style={{
+        position: "relative",
+        display: "inline-block",
+        minWidth: minWidth || (size === "sm" ? "120px" : "150px"),
+        zIndex: isOpen ? 60 : "auto",
+        boxSizing: "border-box",
+      }}
     >
       {label && (
         <label
@@ -127,9 +203,18 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         </label>
       )}
 
-      {/* Trigger Button */}
       {customTrigger ? (
-        <div onClick={() => !disabled && setIsOpen(!isOpen)}>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => !disabled && setIsOpen(!isOpen)}
+          onKeyDown={(e) => {
+            if (!disabled && (e.key === "Enter" || e.key === " ")) {
+              e.preventDefault();
+              setIsOpen(!isOpen);
+            }
+          }}
+        >
           {customTrigger(isOpen, selectedOption)}
         </div>
       ) : (
@@ -163,7 +248,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
             textAlign: "left",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "7px", overflow: "hidden" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "7px", overflow: "hidden", minWidth: 0 }}>
             {(selectedOption?.icon || icon) && (
               <span style={{ color: "#4f46e5", display: "inline-flex", flexShrink: 0 }}>
                 {selectedOption?.icon || icon}
@@ -192,21 +277,24 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         </button>
       )}
 
-      {/* Dropdown Menu Popup */}
+      {/* Dropdown Menu Popup with Smart Alignment & Collision Protection */}
       {isOpen && (
         <div
-          className="animate-dropdown"
+          className={openDirection === "up" ? "animate-dropdown-up" : "animate-dropdown"}
           style={{
             position: "absolute",
-            top: "calc(100% + 4px)",
-            [align === "right" ? "right" : "left"]: 0,
+            [openDirection === "up" ? "bottom" : "top"]: "calc(100% + 5px)",
+            [effectiveAlign === "right" ? "right" : "left"]: 0,
+            width: "max-content",
             minWidth: "100%",
+            maxWidth: "min(340px, 92vw)",
             zIndex: 100,
             background: "#ffffff",
             border: "1px solid #e2e8f0",
             borderRadius: "12px",
-            boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.04)",
+            boxShadow: "0 12px 28px -4px rgba(15, 23, 42, 0.12), 0 6px 10px -4px rgba(15, 23, 42, 0.05)",
             overflow: "hidden",
+            boxSizing: "border-box",
           }}
         >
           {header && (
@@ -226,6 +314,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
               padding: "4px",
               maxHeight: "260px",
               overflowY: "auto",
+              overscrollBehavior: "contain",
             }}
           >
             {options.map((option, index) => {
@@ -236,16 +325,25 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                 <li
                   key={option.value}
                   role="option"
+                  tabIndex={0}
                   aria-selected={isSelected}
                   onClick={() => {
                     onChange(option.value);
                     setIsOpen(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onChange(option.value);
+                      setIsOpen(false);
+                    }
                   }}
                   onMouseEnter={() => setFocusedIndex(index)}
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
+                    gap: "10px",
                     padding: size === "sm" ? "7px 10px" : "8px 12px",
                     borderRadius: "8px",
                     fontSize: size === "sm" ? "12px" : "13px",
@@ -258,34 +356,38 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                       : "transparent",
                     cursor: "pointer",
                     transition: "background-color 0.12s ease",
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
                     {option.icon && (
-                      <span style={{ color: isSelected ? "#4f46e5" : "#64748b" }}>
+                      <span style={{ color: isSelected ? "#4f46e5" : "#64748b", display: "inline-flex", flexShrink: 0 }}>
                         {option.icon}
                       </span>
                     )}
-                    <div>
-                      <div>{option.label}</div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {option.label}
+                      </div>
                       {option.description && (
-                        <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 400 }}>
+                        <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 400, whiteSpace: "normal", maxWidth: "230px" }}>
                           {option.description}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
                     {option.badge && (
                       <span
                         style={{
                           fontSize: "10px",
                           fontWeight: 700,
-                          padding: "2px 6px",
+                          padding: "2px 7px",
                           borderRadius: "9999px",
                           background: isSelected ? "#c7d2fe" : "#f1f5f9",
                           color: isSelected ? "#312e81" : "#64748b",
+                          whiteSpace: "nowrap",
                         }}
                       >
                         {option.badge}

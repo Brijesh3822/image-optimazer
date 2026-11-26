@@ -5,12 +5,13 @@ import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter
 import { sanitizeErrorMessage } from "../utils/security.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  let session: any;
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     session = authResult.session;
-  } catch (authError: any) {
-    console.error("[AnalyticsAPI] Authentication failed:", authError?.message);
+  } catch (authError: unknown) {
+    const message = authError instanceof Error ? authError.message : "Auth error";
+    console.error("[AnalyticsAPI] Authentication failed:", message);
     return Response.json(
       {
         success: false,
@@ -61,12 +62,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
 
     return Response.json(analytics, { status: 200 });
-  } catch (error: any) {
-    console.error(`[AnalyticsAPI] Error generating analytics for ${session?.shop}:`, error?.message);
+  } catch (error: unknown) {
+    const rawMessage = error instanceof Error ? error.message : "Internal error";
+    console.error(`[AnalyticsAPI] Error generating analytics for ${session?.shop}:`, rawMessage);
     return Response.json(
       {
         success: false,
-        error: sanitizeErrorMessage(error?.message, "Failed to load optimization analytics."),
+        error: sanitizeErrorMessage(rawMessage, "Failed to load optimization analytics."),
       },
       { status: 500 }
     );

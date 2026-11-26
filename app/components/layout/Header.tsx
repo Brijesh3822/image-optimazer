@@ -2,8 +2,6 @@ import React from "react";
 import {
   Menu,
   RefreshCw,
-  Sparkles,
-  User,
   Bell,
   CircleHelp,
   Store,
@@ -69,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
         boxSizing: "border-box",
         width: "100%",
         maxWidth: "100%",
-        overflow: "hidden",
+        overflow: "visible",
       }}
     >
       {/* Left: Sidebar Menu Toggle Button & Breadcrumbs */}

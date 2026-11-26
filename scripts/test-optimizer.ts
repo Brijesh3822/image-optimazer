@@ -4,6 +4,7 @@ import {
   optimizeBuffer,
   optimizeImage,
   getOptimizedFileName,
+  getImageMimeType,
   isSupportedImageFormat,
 } from "../app/services/imageOptimizer.server";
 import http from "node:http";
@@ -59,6 +60,11 @@ async function runTests() {
   assert(!isSupportedImageFormat("gif"), "GIF is unsupported");
   assert(!isSupportedImageFormat("pdf"), "PDF is unsupported");
   assert(!isSupportedImageFormat("mp4"), "MP4 is unsupported");
+  assert(getImageMimeType("webp") === "image/webp", "MIME type for webp");
+  assert(getImageMimeType("png") === "image/png", "MIME type for png");
+  assert(getImageMimeType("avif") === "image/avif", "MIME type for avif");
+  assert(getImageMimeType("jpeg") === "image/jpeg", "MIME type for jpeg");
+  assert(getImageMimeType("jpg") === "image/jpeg", "MIME type for jpg");
 
   // 3. Test PNG -> WEBP Optimization
   console.log("\n--- 3. PNG -> WEBP Compression ---");

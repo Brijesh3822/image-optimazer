@@ -1,12 +1,12 @@
-import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
-import { optimizeImage } from "../services/imageOptimizer.server";
+import { optimizeImage, getImageMimeType } from "../services/imageOptimizer.server";
 import type { TargetImageFormat } from "../services/imageOptimizer.server";
 import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
 import { canOptimizeImage, canUseFormat } from "../services/billing.server";
 import { validateSafeDownloadUrl, sanitizeErrorMessage } from "../utils/security.server";
 
-export const loader = async ({ request }: LoaderFunctionArgs) => {
+export const loader = async () => {
   return Response.json(
     {
       message: "Image Optimizer API is active.",
@@ -27,16 +27,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   // 1. Authenticate Shopify Admin Session
-  let session: any;
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     session = authResult.session;
-  } catch (authErr: any) {
+  } catch (authErr: unknown) {
+    const message = authErr instanceof Error ? authErr.message : "Shopify authentication expired or invalid.";
     return Response.json(
       {
         success: false,
         code: "SHOPIFY_AUTH_ERROR",
-        error: "Shopify authentication expired or invalid. Please refresh the page.",
+        error: message,
       },
       { status: 401 }
     );
@@ -51,16 +52,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return createRateLimitResponse(rateLimit);
   }
 
-  let body: any;
+  let body: Record<string, unknown> = {};
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     } else {
       const formData = await request.formData();
       body = Object.fromEntries(formData);
     }
-  } catch (err: any) {
+  } catch {
     return Response.json(
       {
         success: false,
@@ -120,9 +121,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       : undefined;
 
   const validFormats: TargetImageFormat[] = ["webp", "jpeg", "png", "avif", "original"];
+  const rawFormat = typeof format === "string" ? format.toLowerCase() : "";
   const targetFormat: TargetImageFormat | undefined =
-    format && validFormats.includes(format.toLowerCase() as TargetImageFormat)
-      ? (format.toLowerCase() as TargetImageFormat)
+    rawFormat && validFormats.includes(rawFormat as TargetImageFormat)
+      ? (rawFormat as TargetImageFormat)
       : undefined;
 
   // 5. Server-Side Format Restriction Check
@@ -140,10 +142,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
   }
 
+  const safeFileName = typeof fileName === "string" ? fileName : "image";
+
   try {
     const result = await optimizeImage({
       imageUrl,
-      fileName: fileName || "image",
+      fileName: safeFileName,
       options: {
         format: targetFormat,
         quality: parsedQuality,
@@ -166,14 +170,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       );
     }
 
-    const mimeType =
-      result.optimizedFormat === "webp"
-        ? "image/webp"
-        : result.optimizedFormat === "png"
-          ? "image/png"
-          : result.optimizedFormat === "avif"
-            ? "image/avif"
-            : "image/jpeg";
+    const mimeType = getImageMimeType(result.optimizedFormat);
 
     const optimizedDataUrl = `data:${mimeType};base64,${result.optimizedBuffer.toString("base64")}`;
 
@@ -197,11 +194,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       },
       { status: 200 }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Optimization failed.";
     return Response.json(
       {
         success: false,
-        error: sanitizeErrorMessage(err?.message, "Optimization failed."),
+        error: sanitizeErrorMessage(message, "Optimization failed."),
       },
       { status: 500 }
     );

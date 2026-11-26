@@ -5,11 +5,12 @@ import { handleProductWebhook } from "../services/productWebhook.server";
 export const action = async ({ request }: ActionFunctionArgs) => {
   console.log("[AUTO-OPTIMIZE] Webhook route reached");
 
-  let authContext: any;
+  let authContext;
   try {
     authContext = await authenticate.webhook(request);
-  } catch (authErr: any) {
-    console.error("[AUTO-OPTIMIZE] Webhook authentication failed:", authErr?.message || "Invalid signature");
+  } catch (authErr: unknown) {
+    const msg = authErr instanceof Error ? authErr.message : "Invalid signature";
+    console.error("[AUTO-OPTIMIZE] Webhook authentication failed:", msg);
     return new Response(null, { status: 401 });
   }
 
@@ -25,11 +26,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       admin,
       session,
     });
-  } catch (err: any) {
-    console.error(`[AUTO-OPTIMIZE] Unexpected error processing ${topic} for ${shop}:`, err?.message);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal error";
+    console.error(`[AUTO-OPTIMIZE] Unexpected error processing ${topic} for ${shop}:`, message);
   }
 
   // Webhooks must return HTTP 200 quickly to prevent Shopify retry storm
   return new Response(null, { status: 200 });
 };
-

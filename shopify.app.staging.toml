@@ -1,0 +1,73 @@
+# =============================================================================
+# Shopify App Staging Configuration
+# Use with: shopify app config use staging
+# Deploy with: shopify app deploy --config staging
+# Learn more: https://shopify.dev/docs/apps/tools/cli/configuration
+# =============================================================================
+
+# Staging App Client ID from Shopify Partner Dashboard
+client_id = "<YOUR_STAGING_CLIENT_ID>"
+name = "Image Optimizer (Staging)"
+application_url = "https://<YOUR_STAGING_DOMAIN>"
+embedded = true
+
+[access_scopes]
+scopes = "read_products,write_products,read_files,write_files"
+optional_scopes = []
+use_legacy_install_flow = false
+
+[product.metafields.app.demo_info]
+type = "single_line_text_field"
+name = "Demo Source Info"
+description = "Tracks products created by the Shopify app template for development"
+
+  [product.metafields.app.demo_info.access]
+  admin = "merchant_read_write"
+
+[metaobjects.app.example]
+name = "Example"
+description = "An example metaobject definition created by this template"
+
+  [metaobjects.app.example.access]
+  admin = "merchant_read_write"
+
+[metaobjects.app.example.fields.title]
+name = "Title"
+type = "single_line_text_field"
+required = true
+
+[metaobjects.app.example.fields.description]
+name = "Description"
+type = "multi_line_text_field"
+
+[webhooks]
+api_version = "2026-07"
+
+  [webhooks.privacy_compliance]
+  customer_data_request_url = "/webhooks/customers/data_request"
+  customer_deletion_url = "/webhooks/customers/redact"
+  shop_deletion_url = "/webhooks/shop/redact"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/create"
+  topics = [ "products/create" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/update"
+  topics = [ "products/update" ]
+
+[auth]
+redirect_urls = [
+  "https://<YOUR_STAGING_DOMAIN>/auth/callback"
+]
+
+[build]
+automatically_update_urls_on_dev = false

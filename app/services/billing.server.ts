@@ -1,5 +1,5 @@
 import prisma from "../db.server";
-import { getPlanConfig, type PlanTierType } from "./plans.server";
+import { getPlanConfig, type PlanTierType, type PlanConfig } from "./plans.server";
 
 export interface MonthlyUsageInfo {
   used: number;
@@ -105,33 +105,41 @@ export async function getMonthlyUsage(shopDomain: string): Promise<MonthlyUsageI
   // Query actual completed optimizations and active pending/processing jobs for this shop in current billing period
   let completedCount = 0;
   let activeJobsCount = 0;
-  try {
-    const [completedRes, activeJobsRes] = await Promise.all([
-      prisma.imageOptimization.count({
-        where: {
-          shop: shopDomain,
-          status: "COMPLETED",
-          updatedAt: {
-            gte: periodStart,
-            lte: periodEnd,
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const [completedRes, activeJobsRes] = await Promise.all([
+        prisma.imageOptimization.count({
+          where: {
+            shop: shopDomain,
+            status: "COMPLETED",
+            updatedAt: {
+              gte: periodStart,
+              lte: periodEnd,
+            },
           },
-        },
-      }),
-      prisma.optimizationJob.count({
-        where: {
-          shop: { shopifyDomain: shopDomain },
-          status: { in: ["PENDING", "PROCESSING"] },
-          createdAt: {
-            gte: periodStart,
-            lte: periodEnd,
+        }),
+        prisma.optimizationJob.count({
+          where: {
+            shop: { shopifyDomain: shopDomain },
+            status: { in: ["PENDING", "PROCESSING"] },
+            createdAt: {
+              gte: periodStart,
+              lte: periodEnd,
+            },
           },
-        },
-      }),
-    ]);
-    completedCount = completedRes;
-    activeJobsCount = activeJobsRes;
-  } catch (err: any) {
-    console.error(`[Billing] Error counting monthly usage for ${shopDomain}:`, err?.message);
+        }),
+      ]);
+      completedCount = completedRes;
+      activeJobsCount = activeJobsRes;
+      break;
+    } catch (err: unknown) {
+      if (attempt === 2) {
+        const errMsg = err instanceof Error ? err.message : "DB query error";
+        console.error(`[Billing] Error counting monthly usage for ${shopDomain}:`, errMsg);
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
   }
 
   const limit = planConfig.monthlyImageLimit;
@@ -193,8 +201,8 @@ export async function canOptimizeImage(shopDomain: string, count: number = 1): P
 export async function canUseFormat(shopDomain: string, format: string): Promise<boolean> {
   const { subscription } = await getOrCreateShopSubscription(shopDomain);
   const planConfig = getPlanConfig(subscription?.plan);
-  const normFormat = format.toLowerCase().trim();
-  return planConfig.allowedFormats.includes(normFormat as any);
+  const normFormat = format.toLowerCase().trim() as PlanConfig["allowedFormats"][number];
+  return planConfig.allowedFormats.includes(normFormat);
 }
 
 /**
@@ -256,7 +264,9 @@ export async function createShopifySubscription(
   `;
 
   try {
-    const isTest = process.env.NODE_ENV !== "production" || process.env.SHOPIFY_BILLING_TEST === "true" || true;
+    const isTest =
+      process.env.NODE_ENV !== "production" ||
+      process.env.SHOPIFY_BILLING_TEST !== "false";
 
     const response = await admin.graphql(mutation, {
       variables: {
@@ -279,13 +289,23 @@ export async function createShopifySubscription(
       },
     });
 
-    const result = await response.json();
+    interface SubscriptionCreateResponse {
+      data?: {
+        appSubscriptionCreate?: {
+          appSubscription?: { id?: string; currentPeriodEnd?: string | null };
+          confirmationUrl?: string;
+          userErrors?: Array<{ message: string; field?: string[] }>;
+        };
+      };
+      errors?: Array<{ message: string }>;
+    }
+    const result = (await response.json()) as SubscriptionCreateResponse;
     const payload = result.data?.appSubscriptionCreate;
 
     if (result.errors || (payload?.userErrors && payload.userErrors.length > 0)) {
       const errorMsg =
-        payload?.userErrors?.map((e: any) => e.message).join(", ") ||
-        result.errors?.map((e: any) => e.message).join(", ") ||
+        payload?.userErrors?.map((e) => e.message).join(", ") ||
+        result.errors?.map((e) => e.message).join(", ") ||
         "Shopify billing mutation rejected";
       console.error(`[BILLING] Subscription creation failed for ${shopDomain}:`, errorMsg);
       return { success: false, error: errorMsg };
@@ -326,9 +346,10 @@ export async function createShopifySubscription(
       success: true,
       confirmationUrl,
     };
-  } catch (err: any) {
-    console.error(`[BILLING] Exception creating subscription for ${shopDomain}:`, err?.message);
-    return { success: false, error: err?.message || "Failed to create subscription via Shopify API." };
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Failed to create subscription via Shopify API.";
+    console.error(`[BILLING] Exception creating subscription for ${shopDomain}:`, errMsg);
+    return { success: false, error: errMsg };
   }
 }
 
@@ -364,8 +385,9 @@ export async function cancelShopifySubscription(
       await admin.graphql(cancelMutation, {
         variables: { id: subscription.shopifySubscriptionId },
       });
-    } catch (cancelErr: any) {
-      console.warn(`[BILLING] Shopify appSubscriptionCancel API warning for ${shopDomain}:`, cancelErr?.message);
+    } catch (cancelErr: unknown) {
+      const cancelMsg = cancelErr instanceof Error ? cancelErr.message : "Shopify cancel error";
+      console.warn(`[BILLING] Shopify appSubscriptionCancel API warning for ${shopDomain}:`, cancelMsg);
     }
   }
 
@@ -489,8 +511,9 @@ export async function syncSubscription(
 
       return { plan: "FREE", status: "ACTIVE" };
     }
-  } catch (err: any) {
-    console.error(`[BILLING] Error synchronizing subscription for ${shopDomain}:`, err?.message);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Sync error";
+    console.error(`[BILLING] Error synchronizing subscription for ${shopDomain}:`, errMsg);
     const { subscription } = await getOrCreateShopSubscription(shopDomain);
     return { plan: (subscription?.plan as PlanTierType) || "FREE", status: subscription?.status || "ACTIVE" };
   }

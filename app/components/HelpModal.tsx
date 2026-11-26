@@ -1,5 +1,5 @@
 import React from "react";
-import { X, Sparkles, Zap, ShieldCheck, CreditCard, ExternalLink, CircleHelp } from "./ui/Icons";
+import { X, Sparkles, Zap, ShieldCheck, CircleHelp } from "./ui/Icons";
 
 export interface HelpModalProps {
   isOpen: boolean;
@@ -23,7 +23,13 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
     >
       {/* Backdrop */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Close modal"
         onClick={onClose}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === "Escape") onClose();
+        }}
         style={{
           position: "fixed",
           inset: 0,
@@ -117,7 +123,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
               <span>Automatic Background Optimization</span>
             </div>
             <div style={{ fontSize: "12px", color: "#64748b", lineHeight: 1.5 }}>
-              Enable "Auto-Optimize" in Settings. Newly uploaded product and store images will be compressed automatically.
+              Enable &quot;Auto-Optimize&quot; in Settings. Newly uploaded product and store images will be compressed automatically.
             </div>
           </div>
 

@@ -13,11 +13,8 @@ import {
   Search,
   Zap,
   CheckCircle2,
-  AlertCircle,
   Sliders,
-  Check,
   X,
-  RefreshCw,
   Sparkles,
   Layers,
   Filter,
@@ -117,11 +114,6 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Optimizable images
-  const optimizableFiles = useMemo(
-    () => (files || []).filter((f) => f.type === "IMAGE" && Boolean(f.url)),
-    [files]
-  );
 
   // Pre-calculate deterministic SEO score for each file
   const seoAnalysisMap = useMemo(() => {
@@ -176,7 +168,9 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
         const pathname = new URL(file.url).pathname;
         const ext = pathname.split(".").pop()?.split("?")[0]?.toUpperCase();
         if (ext && ext.length <= 5 && !ext.includes("/")) return ext;
-      } catch { }
+      } catch {
+        // Ignore invalid URL parsing
+      }
     }
     if (file.name && file.name.includes(".")) {
       const ext = file.name.split(".").pop()?.toUpperCase();
@@ -187,7 +181,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
 
   // Filtered, Searched & Sorted Files
   const filteredFiles = useMemo(() => {
-    let result = files.filter((file) => {
+    const result = files.filter((file) => {
       // 1. Search Query Filter (name, ID, alt text)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -436,6 +430,24 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
         </div>
       )}
 
+      {/* Files Error Alert */}
+      {filesError && (
+        <div
+          role="alert"
+          style={{
+            padding: "12px 16px",
+            borderRadius: "10px",
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            color: "#b91c1c",
+            fontSize: "13px",
+            fontWeight: 600,
+          }}
+        >
+          {filesError}
+        </div>
+      )}
+
       {/* Modern Filter & Search Toolbar */}
       <div
         style={{
@@ -548,6 +560,7 @@ export const ShopifyFilesGrid: React.FC<ShopifyFilesGridProps> = ({
               value={activeSortOption}
               onChange={(val) => setActiveSortOption(val as SortOptionType)}
               size="sm"
+              align="right"
               minWidth="155px"
             />
           </div>

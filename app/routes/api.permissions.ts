@@ -49,8 +49,9 @@ async function handlePermissionsCheck(request: Request) {
       },
       { status: 200 }
     );
-  } catch (error: any) {
-    console.error("[PermissionsAPI] Error checking file permissions:", error?.message);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal error";
+    console.error("[PermissionsAPI] Error checking file permissions:", message);
     return Response.json(
       {
         success: false,
@@ -58,7 +59,7 @@ async function handlePermissionsCheck(request: Request) {
         hasReadFiles: false,
         error: {
           code: "SHOPIFY_API_ERROR",
-          message: sanitizeErrorMessage(error?.message, "Unable to check Shopify permissions."),
+          message: sanitizeErrorMessage(message, "Unable to check Shopify permissions."),
         },
       },
       { status: 200 }

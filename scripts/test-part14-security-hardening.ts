@@ -13,7 +13,7 @@ function pass(name: string, detail?: string) {
   console.log(`  ✅ PASS: ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-function fail(name: string, error: any) {
+function fail(name: string, error: unknown) {
   totalFailed++;
   console.error(`  ❌ FAIL: ${name}`, error);
 }
@@ -126,8 +126,9 @@ async function runTestSuite() {
     } else {
       fail("Shop A successfully retried Shop B's job", retryCrossRes);
     }
-  } catch (err: any) {
-    fail("Multi-Tenant Shop Isolation test error", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Multi-Tenant Shop Isolation test error", msg);
   }
 
   // -------------------------------------------------------------
@@ -175,8 +176,9 @@ async function runTestSuite() {
     } else {
       fail("Legitimate URL was blocked", legitRes.error);
     }
-  } catch (err: any) {
-    fail("SSRF test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("SSRF test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -211,8 +213,9 @@ async function runTestSuite() {
     } else {
       fail("Negative dimensions were allowed", negativeDimensions);
     }
-  } catch (err: any) {
-    fail("Dimension test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Dimension test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -254,8 +257,9 @@ async function runTestSuite() {
     } else {
       fail("Rate limit response headers mismatch", rateLimitResponse);
     }
-  } catch (err: any) {
-    fail("Rate limiter test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Rate limiter test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -338,8 +342,9 @@ async function runTestSuite() {
     } else {
       fail(`Idempotency failure: First=${firstRun.isDuplicate}, Second=${secondRun.isDuplicate}, DB has ${totalJobsInDb}`, null);
     }
-  } catch (err: any) {
-    fail("Idempotent job creation test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Idempotent job creation test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -422,8 +427,9 @@ async function runTestSuite() {
     } else {
       fail("Gate check allowed request when limit was reached", gateCheck);
     }
-  } catch (err: any) {
-    fail("Usage limit concurrency test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Usage limit concurrency test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -491,8 +497,9 @@ async function runTestSuite() {
     } else {
       fail("Retry beyond maximum limit was allowed", retry4);
     }
-  } catch (err: any) {
-    fail("Queue retry test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Queue retry test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -541,8 +548,9 @@ async function runTestSuite() {
     } else {
       fail("Restricted settings save succeeded on Free plan", settingsSaveRes);
     }
-  } catch (err: any) {
-    fail("Feature gating test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Feature gating test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -586,8 +594,9 @@ async function runTestSuite() {
     if (allSanitized) {
       pass("All database internals, system paths, and credential tokens successfully masked from API errors");
     }
-  } catch (err: any) {
-    fail("Error sanitization test exception", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Error sanitization test exception", msg);
   }
 
   // -------------------------------------------------------------
@@ -600,8 +609,9 @@ async function runTestSuite() {
     const latencyMs = Date.now() - start;
 
     pass(`Health connectivity verified: Database query responded in ${latencyMs}ms without credential leakage`);
-  } catch (err: any) {
-    fail("Health check failed", err?.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail("Health check failed", msg);
   }
 
   // -------------------------------------------------------------

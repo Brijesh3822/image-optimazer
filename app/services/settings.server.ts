@@ -20,7 +20,7 @@ export const DEFAULT_STORE_SETTINGS: OptimizationSettings = {
 /**
  * Validates and sanitizes settings from client input.
  */
-export function validateSettings(input: any): OptimizationSettings {
+export function validateSettings(input: Record<string, unknown> | null | undefined): OptimizationSettings {
   const allowedFormats = ["webp", "avif", "original"];
   const rawFormat = String(input?.outputFormat || input?.format || "webp").toLowerCase();
   const outputFormat: "webp" | "avif" | "original" = allowedFormats.includes(rawFormat)
@@ -95,7 +95,7 @@ export async function getStoreSettings(shopDomain: string): Promise<Optimization
  */
 export async function saveStoreSettings(
   shopDomain: string,
-  input: any
+  input: Record<string, unknown>
 ): Promise<{ success: boolean; settings: OptimizationSettings; error?: string }> {
   if (!shopDomain) {
     return { success: false, settings: DEFAULT_STORE_SETTINGS, error: "Missing shop domain." };
@@ -154,12 +154,13 @@ export async function saveStoreSettings(
 
     console.log(`[Settings] Successfully saved settings for ${shopDomain}:`, validated);
     return { success: true, settings: validated };
-  } catch (error: any) {
-    console.error(`[Settings] Failed to save settings for ${shopDomain}:`, error);
+  } catch (error: unknown) {
+    const errMsg = error instanceof Error ? error.message : "Unable to save settings to database.";
+    console.error(`[Settings] Failed to save settings for ${shopDomain}:`, errMsg);
     return {
       success: false,
       settings: validated,
-      error: error?.message || "Unable to save settings to database.",
+      error: errMsg,
     };
   }
 }

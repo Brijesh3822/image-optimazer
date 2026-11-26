@@ -11,15 +11,19 @@ import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter
 import { sanitizeErrorMessage } from "../utils/security.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  let admin: any;
-  let session: any;
+  let admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"];
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     admin = authResult.admin;
     session = authResult.session;
-  } catch (authError: any) {
+  } catch {
     return Response.json(
-      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Shopify authentication expired." },
+      {
+        success: false,
+        code: "SHOPIFY_AUTH_ERROR",
+        error: "Shopify authentication expired or invalid. Please refresh the page.",
+      },
       { status: 401 }
     );
   }
@@ -43,10 +47,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       currentPlan: currentPlanConfig,
       plans,
     });
-  } catch (err: any) {
-    console.error(`[BillingAPI] Error loading billing info for ${session.shop}:`, err?.message);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Failed to load billing details.";
+    console.error(`[BillingAPI] Error loading billing info for ${session.shop}:`, errMsg);
     return Response.json(
-      { success: false, error: sanitizeErrorMessage(err?.message, "Failed to load billing details.") },
+      { success: false, error: sanitizeErrorMessage(errMsg, "Failed to load billing details.") },
       { status: 500 }
     );
   }
@@ -57,15 +62,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return Response.json({ success: false, error: "Method not allowed. Use POST." }, { status: 405 });
   }
 
-  let admin: any;
-  let session: any;
+  let admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"];
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     admin = authResult.admin;
     session = authResult.session;
-  } catch (authError: any) {
+  } catch {
     return Response.json(
-      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Shopify authentication expired." },
+      {
+        success: false,
+        code: "SHOPIFY_AUTH_ERROR",
+        error: "Shopify authentication expired or invalid. Please refresh the page.",
+      },
       { status: 401 }
     );
   }
@@ -79,11 +88,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return createRateLimitResponse(rateLimit);
   }
 
-  let body: any = {};
+  let body: Record<string, unknown> = {};
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     } else {
       const formData = await request.formData();
       body = Object.fromEntries(formData);
@@ -95,10 +104,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const actionType = String(body.action || "subscribe").toLowerCase();
   const rawPlan = String(body.plan || "FREE").toUpperCase();
   const plan: PlanTierType = rawPlan === "PRO" || rawPlan === "GROWTH" ? rawPlan : "FREE";
+  const returnUrl = typeof body.returnUrl === "string" ? body.returnUrl : undefined;
 
   try {
     if (actionType === "subscribe") {
-      const result = await createShopifySubscription(admin, session.shop, plan, body.returnUrl);
+      const result = await createShopifySubscription(admin, session.shop, plan, returnUrl);
       if (!result.success) {
         return Response.json({ success: false, error: sanitizeErrorMessage(result.error, "Subscription creation failed.") }, { status: 400 });
       }
@@ -131,8 +141,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
 
     return Response.json({ success: false, error: `Unknown billing action: ${actionType}` }, { status: 400 });
-  } catch (err: any) {
-    console.error(`[BillingAPI] Action error for ${session.shop}:`, err?.message);
-    return Response.json({ success: false, error: sanitizeErrorMessage(err?.message, "Billing action failed.") }, { status: 500 });
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Billing action failed.";
+    console.error(`[BillingAPI] Action error for ${session.shop}:`, errMsg);
+    return Response.json({ success: false, error: sanitizeErrorMessage(errMsg, "Billing action failed.") }, { status: 500 });
   }
 };

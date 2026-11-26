@@ -489,6 +489,9 @@ async function runPart10Validation() {
   ]);
   console.log("✓ TEST 5 PASSED: Failed job successfully retried and reset to PENDING.");
 
+  // Allow background worker loop to settle
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
   // ----------------------------------------------------
   // TEST 6 — TEST CANCEL PENDING JOBS (Requirement 16)
   // ----------------------------------------------------

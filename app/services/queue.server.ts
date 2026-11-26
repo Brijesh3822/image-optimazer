@@ -1,3 +1,4 @@
+import type { Prisma } from "../generated/prisma";
 import prisma from "../db.server";
 import { optimizeImage } from "./imageOptimizer.server";
 import { getStoreSettings } from "./settings.server";
@@ -8,6 +9,18 @@ import {
   resolveShopifyMediaId,
 } from "./shopifyFileOptimizer.server";
 import { unauthenticated } from "../shopify.server";
+
+type QueueJobWithRelations = Prisma.OptimizationJobGetPayload<{
+  include: {
+    image: true;
+    product: true;
+    shop: true;
+  };
+}>;
+
+interface QueueAdminContext {
+  graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response>;
+}
 
 const activeJobIds = new Set<string>();
 const activeWorkers = new Map<string, number>(); // workerKey -> timestamp started
@@ -24,8 +37,9 @@ export interface QueueStatus {
 export function triggerOptimizationQueue(shopDomain?: string): void {
   console.log("[BULK] Starting existing processor");
   // Fire immediately without blocking
-  processOptimizationQueue(shopDomain).catch((err: any) => {
-    console.error(`[BULK] Queue start failed: ${err?.message || "Unknown error"}`);
+  processOptimizationQueue(shopDomain).catch((err: unknown) => {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    console.error(`[BULK] Queue start failed: ${msg}`);
   });
 }
 
@@ -85,26 +99,35 @@ export async function processOptimizationQueue(shopDomain?: string): Promise<{ p
       console.warn("[Queue] Error cleaning stale processing jobs:", cleanErr);
     }
 
-    while (true) {
-      // Find batch of PENDING jobs not currently active
-      const pendingJobs = await prisma.optimizationJob.findMany({
-        where: {
-          status: "PENDING",
-          id: { notIn: Array.from(activeJobIds) },
-          shop: { installed: true, ...(shopDomain ? { shopifyDomain: shopDomain } : {}) },
-        },
-        include: {
-          image: true,
-          product: true,
-          shop: true,
-        },
-        orderBy: {
-          createdAt: "asc",
-        },
-        take: 5,
-      });
+    let hasPendingJobs = true;
+    while (hasPendingJobs) {
+      let pendingJobs: QueueJobWithRelations[] = [];
+      try {
+        // Find batch of PENDING jobs not currently active
+        pendingJobs = await prisma.optimizationJob.findMany({
+          where: {
+            status: "PENDING",
+            id: { notIn: Array.from(activeJobIds) },
+            shop: { installed: true, ...(shopDomain ? { shopifyDomain: shopDomain } : {}) },
+          },
+          include: {
+            image: true,
+            product: true,
+            shop: true,
+          },
+          orderBy: {
+            createdAt: "asc",
+          },
+          take: 5,
+        });
+      } catch (findErr) {
+        console.warn("[Queue] Error querying pending jobs:", findErr instanceof Error ? findErr.message : findErr);
+        hasPendingJobs = false;
+        break;
+      }
 
       if (pendingJobs.length === 0) {
+        hasPendingJobs = false;
         break;
       }
 
@@ -140,8 +163,9 @@ export async function processOptimizationQueue(shopDomain?: string): Promise<{ p
         try {
           await executeOptimizationJob(job);
           processedCount++;
-        } catch (err: any) {
-          console.error(`[Queue] Failed to execute job ${job.id}:`, err?.message);
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : "Unknown error";
+          console.error(`[Queue] Failed to execute job ${job.id}:`, msg);
           errorCount++;
         } finally {
           activeJobIds.delete(job.id);
@@ -160,14 +184,15 @@ export async function processOptimizationQueue(shopDomain?: string): Promise<{ p
  * Attempts shopify.unauthenticated.admin first, with automatic fallback
  * to offline session stored in Prisma database.
  */
-async function getQueueAdmin(shopDomain: string): Promise<any> {
+async function getQueueAdmin(shopDomain: string): Promise<QueueAdminContext> {
   try {
     const auth = await unauthenticated.admin(shopDomain);
     if (auth?.admin) {
       return auth.admin;
     }
-  } catch (authErr: any) {
-    console.warn(`[Queue] unauthenticated.admin lookup failed for ${shopDomain}:`, authErr?.message);
+  } catch (authErr: unknown) {
+    const msg = authErr instanceof Error ? authErr.message : "Lookup failed";
+    console.warn(`[Queue] unauthenticated.admin lookup failed for ${shopDomain}:`, msg);
   }
 
   // Fallback to offline session in database, or any valid session for this shop
@@ -185,7 +210,7 @@ async function getQueueAdmin(shopDomain: string): Promise<any> {
 
   if (sessionRecord?.accessToken) {
     return {
-      graphql: async (query: string, options?: { variables?: any }) => {
+      graphql: async (query: string, options?: { variables?: Record<string, unknown> }) => {
         const response = await fetch(`https://${shopDomain}/admin/api/2026-07/graphql.json`, {
           method: "POST",
           headers: {
@@ -205,33 +230,37 @@ async function getQueueAdmin(shopDomain: string): Promise<any> {
 /**
  * Executes a single OptimizationJob.
  */
-async function executeOptimizationJob(job: any): Promise<void> {
+async function executeOptimizationJob(job: QueueJobWithRelations): Promise<void> {
   const { id: jobId, image, shop, product } = job;
 
   console.log(`[AUTO-OPTIMIZE] Job claimed`);
   console.log(`[Queue] Processing Job ${jobId} for image ${image.shopifyImageId} (${shop.shopifyDomain})`);
   console.log("[OPTIMIZER] Started");
 
-  // 1. Ensure Job and Image are in PROCESSING state (idempotent)
-  await prisma.$transaction([
-    prisma.optimizationJob.update({
-      where: { id: jobId },
-      data: {
-        status: "PROCESSING",
-        startedAt: new Date(),
-      },
-    }),
-    prisma.image.update({
-      where: { id: image.id },
-      data: {
-        status: "PROCESSING",
-      },
-    }),
-  ]);
+  // 1. Ensure Job and Image are in PROCESSING state (idempotent, respect CANCELLED)
+  const claimResult = await prisma.optimizationJob.updateMany({
+    where: { id: jobId, status: { not: "CANCELLED" } },
+    data: {
+      status: "PROCESSING",
+      startedAt: new Date(),
+    },
+  });
+
+  if (claimResult.count === 0) {
+    console.log(`[Queue] Job ${jobId} was cancelled before execution started, skipping.`);
+    return;
+  }
+
+  await prisma.image.update({
+    where: { id: image.id },
+    data: {
+      status: "PROCESSING",
+    },
+  }).catch(() => {});
 
   try {
     const storeSettings = await getStoreSettings(shop.shopifyDomain);
-    const targetFormat = (job.targetFormat || storeSettings.outputFormat || "webp") as any;
+    const targetFormat = (job.targetFormat || storeSettings.outputFormat || "webp") as "webp" | "jpeg" | "png" | "avif" | "original";
     const targetQuality = job.quality || storeSettings.quality || 80;
 
     // 2. Perform image compression with Sharp
@@ -262,7 +291,7 @@ async function executeOptimizationJob(job: any): Promise<void> {
               errorMessage: "Optimized file was not smaller than original (skipped).",
             },
           }),
-          prisma.image.update({
+          prisma.image.updateMany({
             where: { id: image.id },
             data: {
               status: "OPTIMIZED",
@@ -379,8 +408,8 @@ async function executeOptimizationJob(job: any): Promise<void> {
 
     // 4. Update Job and Image status to COMPLETED
     await prisma.$transaction([
-      prisma.optimizationJob.update({
-        where: { id: jobId },
+      prisma.optimizationJob.updateMany({
+        where: { id: jobId, status: { not: "CANCELLED" } },
         data: {
           status: "COMPLETED",
           completedAt: new Date(),
@@ -391,7 +420,7 @@ async function executeOptimizationJob(job: any): Promise<void> {
           errorMessage: null,
         },
       }),
-      prisma.image.update({
+      prisma.image.updateMany({
         where: { id: image.id },
         data: {
           status: "OPTIMIZED",
@@ -458,21 +487,21 @@ async function executeOptimizationJob(job: any): Promise<void> {
     console.log(`[Queue] Job ${jobId} completed successfully! Saved ${optResult.savedBytes} bytes (${optResult.savedPercentage}%)`);
     console.log("[OPTIMIZER] Completed");
     console.log("[QUEUE] COMPLETED");
-  } catch (err: any) {
-    const errorMsg = err?.message || "Optimization failed.";
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : "Optimization failed.";
     console.error(`[AUTO-OPTIMIZE] Optimization failed\nError: ${errorMsg}`);
     console.error(`[Queue] Job ${jobId} failed:`, errorMsg);
 
     await prisma.$transaction([
-      prisma.optimizationJob.update({
-        where: { id: jobId },
+      prisma.optimizationJob.updateMany({
+        where: { id: jobId, status: { not: "CANCELLED" } },
         data: {
           status: "FAILED",
           completedAt: new Date(),
           errorMessage: errorMsg,
         },
       }),
-      prisma.image.update({
+      prisma.image.updateMany({
         where: { id: image.id },
         data: {
           status: "FAILED",
@@ -616,8 +645,9 @@ export async function retryOptimizationJob(jobId: string, shopDomain: string): P
 
     triggerOptimizationQueue(shopDomain);
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err?.message || "Failed to retry job." };
+  } catch (err: unknown) {
+    const error = err instanceof Error ? err.message : "Failed to retry job.";
+    return { success: false, error };
   }
 }
 
@@ -674,8 +704,9 @@ export async function retryFailedJobs(
 
     triggerOptimizationQueue(shopDomain);
     return { success: true, retriedCount: failedJobs.length };
-  } catch (err: any) {
-    return { success: false, retriedCount: 0, error: err?.message || "Failed to retry failed jobs." };
+  } catch (err: unknown) {
+    const error = err instanceof Error ? err.message : "Failed to retry failed jobs.";
+    return { success: false, retriedCount: 0, error };
   }
 }
 
@@ -688,12 +719,12 @@ export async function cancelOptimizationJob(jobId: string, shopDomain: string): 
       where: {
         id: jobId,
         shop: { shopifyDomain: shopDomain },
-        status: "PENDING",
+        status: { in: ["PENDING", "PROCESSING"] },
       },
     });
 
     if (!job) {
-      return { success: false, error: "Job not found or not in PENDING status." };
+      return { success: false, error: "Job not found or not in cancellable status." };
     }
 
     await prisma.optimizationJob.update({
@@ -704,9 +735,12 @@ export async function cancelOptimizationJob(jobId: string, shopDomain: string): 
       },
     });
 
+    activeJobIds.delete(jobId);
+
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err?.message || "Failed to cancel job." };
+  } catch (err: unknown) {
+    const error = err instanceof Error ? err.message : "Failed to cancel job.";
+    return { success: false, error };
   }
 }
 
@@ -726,18 +760,14 @@ export async function cancelPendingJobs(
       return { success: false, cancelledCount: 0, error: "Shop not found." };
     }
 
-    const whereClause = {
+    const whereClause: Prisma.OptimizationJobWhereInput = {
       shopId: shop.id,
-      status: "PENDING" as const,
-      ...(jobIds && jobIds.length > 0 ? { id: { in: jobIds } } : {}),
+      ...(jobIds && jobIds.length > 0
+        ? { id: { in: jobIds }, status: { in: ["PENDING", "PROCESSING"] } }
+        : { status: "PENDING" }),
     };
 
-    const count = await prisma.optimizationJob.count({ where: whereClause });
-    if (count === 0) {
-      return { success: true, cancelledCount: 0 };
-    }
-
-    await prisma.optimizationJob.updateMany({
+    const updateResult = await prisma.optimizationJob.updateMany({
       where: whereClause,
       data: {
         status: "CANCELLED",
@@ -745,9 +775,16 @@ export async function cancelPendingJobs(
       },
     });
 
-    return { success: true, cancelledCount: count };
-  } catch (err: any) {
-    return { success: false, cancelledCount: 0, error: err?.message || "Failed to cancel pending jobs." };
+    if (jobIds && jobIds.length > 0) {
+      for (const id of jobIds) {
+        activeJobIds.delete(id);
+      }
+    }
+
+    return { success: true, cancelledCount: updateResult.count };
+  } catch (err: unknown) {
+    const error = err instanceof Error ? err.message : "Failed to cancel pending jobs.";
+    return { success: false, cancelledCount: 0, error };
   }
 }
 

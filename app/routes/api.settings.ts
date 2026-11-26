@@ -9,7 +9,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const { session } = await authenticate.admin(request);
     const settings = await getStoreSettings(session.shop);
     return Response.json({ success: true, settings });
-  } catch (error: any) {
+  } catch {
     return Response.json(
       { success: false, error: "Authentication failed." },
       { status: 401 }
@@ -25,11 +25,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let session: any;
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     session = authResult.session;
-  } catch (error: any) {
+  } catch {
     return Response.json(
       { success: false, error: "Shopify authentication expired or invalid." },
       { status: 401 }
@@ -45,14 +45,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return createRateLimitResponse(rateLimit);
   }
 
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     } else {
       const formData = await request.formData();
-      body = Object.fromEntries(formData);
+      body = Object.fromEntries(formData) as Record<string, unknown>;
     }
   } catch {
     return Response.json(
@@ -75,9 +75,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       message: "Settings saved successfully",
       settings: result.settings,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to save settings.";
     return Response.json(
-      { success: false, error: sanitizeErrorMessage(err?.message, "Failed to save settings.") },
+      { success: false, error: sanitizeErrorMessage(message, "Failed to save settings.") },
       { status: 500 }
     );
   }

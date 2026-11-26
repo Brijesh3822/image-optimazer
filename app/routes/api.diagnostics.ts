@@ -30,12 +30,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       },
       { status: 200 }
     );
-  } catch (error: any) {
-    console.error("[DiagnosticsAPI] Error fetching diagnostics:", error?.message);
+  } catch (error: unknown) {
+    const rawMessage = error instanceof Error ? error.message : "Unknown error";
+    console.error("[DiagnosticsAPI] Error fetching diagnostics:", rawMessage);
     return Response.json(
       {
         error: "Unable to retrieve diagnostics. Ensure valid Shopify authentication.",
-        message: sanitizeErrorMessage(error?.message, "Unknown error"),
+        message: sanitizeErrorMessage(rawMessage, "Unknown error"),
       },
       { status: 500 }
     );

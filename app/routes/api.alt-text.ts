@@ -12,15 +12,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let admin: any;
-  let session: any;
+  let admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"];
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     admin = authResult.admin;
     session = authResult.session;
-  } catch (error: any) {
+  } catch {
     return Response.json(
-      { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Shopify authentication expired or invalid." },
+      {
+        success: false,
+        code: "SHOPIFY_AUTH_ERROR",
+        error: "Shopify authentication expired or invalid. Please refresh the page.",
+      },
       { status: 401 }
     );
   }
@@ -34,11 +38,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return createRateLimitResponse(rateLimit);
   }
 
-  let body: any;
+  let body: Record<string, unknown> = {};
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     } else {
       const formData = await request.formData();
       body = Object.fromEntries(formData);
@@ -90,21 +94,30 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       }
     );
 
-    const result = await mutationResponse.json();
+    interface ShopifyGraphQLResponse {
+      data?: {
+        fileUpdate?: {
+          files?: Array<{ alt?: string | null }>;
+          userErrors?: Array<{ message: string; field?: string[] }>;
+        };
+      };
+      errors?: Array<{ message: string }>;
+    }
+    const result = (await mutationResponse.json()) as ShopifyGraphQLResponse;
 
     if (result.errors && result.errors.length > 0) {
-      const errMsg = result.errors.map((e: any) => e.message).join(", ");
+      const errMsg = result.errors.map((e) => e.message).join(", ");
       return Response.json(
-        { success: false, error: `Shopify GraphQL error: ${errMsg}` },
+        { success: false, error: sanitizeErrorMessage(`Shopify GraphQL error: ${errMsg}`, "Shopify rejected the alt text update.") },
         { status: 400 }
       );
     }
 
     const userErrors = result.data?.fileUpdate?.userErrors || [];
     if (userErrors.length > 0) {
-      const errMsg = userErrors.map((e: any) => e.message).join(", ");
+      const errMsg = userErrors.map((e) => e.message).join(", ");
       return Response.json(
-        { success: false, error: errMsg || "Shopify rejected the alt text update." },
+        { success: false, error: sanitizeErrorMessage(errMsg, "Shopify rejected the alt text update.") },
         { status: 400 }
       );
     }
@@ -114,19 +127,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
     // Record alt text change history in Prisma
     try {
-      if ((prisma as any).imageAltTextHistory) {
-        await (prisma as any).imageAltTextHistory.create({
-          data: {
-            shop: session.shop,
-            fileId,
-            previousAltText: previousAltText || null,
-            newAltText: finalAlt || "",
-            source: "MANUAL",
-          },
-        });
-      }
-    } catch (historyErr: any) {
-      console.warn(`[AltText] Could not save history record for ${fileId}:`, historyErr?.message);
+      await prisma.imageAltTextHistory.create({
+        data: {
+          shop: session.shop,
+          fileId,
+          previousAltText: typeof previousAltText === "string" ? previousAltText : null,
+          newAltText: finalAlt || "",
+          source: "MANUAL",
+        },
+      });
+    } catch (historyErr: unknown) {
+      const historyMsg = historyErr instanceof Error ? historyErr.message : "History save failed";
+      console.warn(`[AltText] Could not save history record for ${fileId}:`, historyMsg);
     }
 
     return Response.json({
@@ -137,10 +149,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         updated: true,
       },
     });
-  } catch (error: any) {
-    console.error("[AltText] Failed to update alt text:", error);
+  } catch (error: unknown) {
+    const rawError = error instanceof Error ? error.message : "Unable to update alt text in Shopify.";
+    console.error("[AltText] Failed to update alt text:", rawError);
     return Response.json(
-      { success: false, error: sanitizeErrorMessage(error?.message, "Unable to update alt text in Shopify.") },
+      { success: false, error: sanitizeErrorMessage(rawError, "Unable to update alt text in Shopify.") },
       { status: 500 }
     );
   }

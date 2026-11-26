@@ -100,8 +100,8 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
           setReauthUrl(result.reauthUrl);
         }
       }
-    } catch (err: any) {
-      setReplaceError(err?.message || "Failed to verify permissions.");
+    } catch (err: unknown) {
+      setReplaceError(err instanceof Error ? err.message : "Failed to verify permissions.");
     } finally {
       setCheckingPermissions(false);
     }
@@ -158,11 +158,11 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
       if (onOptimizationSuccess) {
         onOptimizationSuccess(result as ReplaceSuccessData);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       clearTimeout(t1);
       clearTimeout(t2);
       clearTimeout(t3);
-      setReplaceError(err?.message || "Failed to execute optimization and replacement.");
+      setReplaceError(err instanceof Error ? err.message : "Failed to execute optimization and replacement.");
       setReplacing(false);
     }
   };
@@ -176,12 +176,7 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
     <div
       style={{
         position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(15, 23, 42, 0.65)",
-        backdropFilter: "blur(4px)",
+        inset: 0,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -190,10 +185,29 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
         fontFamily:
           "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
       }}
-      onClick={handleClose}
     >
+      {/* Backdrop */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Close modal"
+        onClick={handleClose}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === "Escape") handleClose();
+        }}
         style={{
+          position: "fixed",
+          inset: 0,
+          backgroundColor: "rgba(15, 23, 42, 0.65)",
+          backdropFilter: "blur(4px)",
+        }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{
+          position: "relative",
+          zIndex: 10000,
           background: "#ffffff",
           borderRadius: "20px",
           width: "100%",
@@ -205,7 +219,6 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
           display: "flex",
           flexDirection: "column",
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div

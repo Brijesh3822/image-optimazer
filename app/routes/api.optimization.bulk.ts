@@ -17,11 +17,11 @@ import { validateSafeDownloadUrl, sanitizeErrorMessage } from "../utils/security
 const MAX_BULK_IMAGE_COUNT = 250;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  let session: any;
+  let session: { shop: string };
   try {
     const authResult = await authenticate.admin(request);
     session = authResult.session;
-  } catch (authError: any) {
+  } catch (authError: unknown) {
     return Response.json(
       { success: false, error: "Authentication expired or invalid." },
       { status: 401 }
@@ -47,10 +47,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       jobs: jobsStatus.jobs,
       summary: jobsStatus.summary,
     });
-  } catch (err: any) {
-    console.error("[BulkOptimizationAPI] Error fetching job status:", err?.message);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Failed to retrieve job status.";
+    console.error("[BulkOptimizationAPI] Error fetching job status:", errMsg);
     return Response.json(
-      { success: false, error: sanitizeErrorMessage(err?.message, "Failed to retrieve job status.") },
+      { success: false, error: sanitizeErrorMessage(errMsg, "Failed to retrieve job status.") },
       { status: 500 }
     );
   }
@@ -64,13 +65,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let admin: any;
-  let session: any;
+  let admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"];
+  let session: { shop: string; scope?: string };
   try {
     const authResult = await authenticate.admin(request);
     admin = authResult.admin;
     session = authResult.session;
-  } catch (authError: any) {
+  } catch (authError: unknown) {
     return Response.json(
       {
         success: false,
@@ -112,19 +113,20 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  let body: any = {};
+  let body: Record<string, unknown> = {};
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      body = await request.json();
+      body = (await request.json()) as Record<string, unknown>;
     } else {
       const formData = await request.formData();
       body = Object.fromEntries(formData);
       if (typeof body.imageIds === "string") {
+        const rawImageIds = body.imageIds;
         try {
-          body.imageIds = JSON.parse(body.imageIds);
+          body.imageIds = JSON.parse(rawImageIds);
         } catch {
-          body.imageIds = body.imageIds.split(",").map((s: string) => s.trim());
+          body.imageIds = rawImageIds.split(",").map((s: string) => s.trim());
         }
       }
       if (typeof body.files === "string") {
@@ -170,11 +172,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   // Action: Bulk Optimize
   const rawImageIds: string[] = Array.isArray(body.imageIds)
-    ? body.imageIds
+    ? (body.imageIds as string[])
     : Array.isArray(body.fileIds)
-      ? body.fileIds
+      ? (body.fileIds as string[])
       : [];
-  const requestedFiles: any[] = Array.isArray(body.files) ? body.files : [];
+  const requestedFiles: Array<{ id?: string; [key: string]: unknown }> = Array.isArray(body.files)
+    ? (body.files as Array<{ id?: string; [key: string]: unknown }>)
+    : [];
 
   if (rawImageIds.length === 0) {
     if (requestedFiles.length > 0) {
@@ -249,7 +253,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     });
 
     // Map for quick client file lookup
-    const filesMetaMap = new Map<string, any>();
+    const filesMetaMap = new Map<string, { id?: string; [key: string]: unknown }>();
     for (const f of requestedFiles) {
       if (f && typeof f.id === "string") filesMetaMap.set(f.id, f);
     }
@@ -359,7 +363,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                 `,
                 { variables: { id: rawId } }
               );
-              const fileJson = (await fileRes.json()) as any;
+              interface FileNodeResponse {
+                data?: {
+                  node?: {
+                    image?: { url?: string; width?: number; height?: number };
+                    originalSource?: { url?: string; fileSize?: number };
+                    url?: string;
+                    originalFileSize?: number;
+                  };
+                };
+              }
+              const fileJson = (await fileRes.json()) as FileNodeResponse;
               const node = fileJson?.data?.node;
               const url = node?.image?.url || node?.originalSource?.url || node?.url;
 
@@ -445,8 +459,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         createdJobIds.push(newJob.id);
         trackedJobIds.push(newJob.id);
         createdCount++;
-      } catch (itemErr: any) {
-        console.error(`[BulkOptimizationAPI] Error queuing image ${rawId}:`, itemErr?.message);
+      } catch (itemErr: unknown) {
+        const itemErrMsg = itemErr instanceof Error ? itemErr.message : "Item queue failed";
+        console.error(`[BulkOptimizationAPI] Error queuing image ${rawId}:`, itemErrMsg);
         failedCount++;
       }
     }
@@ -471,12 +486,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       createdJobIds,
       message: `Bulk optimization initiated. ${createdCount} images queued, ${skippedCount} skipped.`,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const rawError = error instanceof Error ? error.message : "Failed to initiate bulk image optimization.";
     console.error("[BulkOptimizationAPI] Bulk optimization request failed:", error);
     return Response.json(
       {
         success: false,
-        error: error?.message || "Failed to initiate bulk image optimization.",
+        error: sanitizeErrorMessage(rawError, "Failed to initiate bulk image optimization."),
       },
       { status: 500 }
     );

@@ -48,8 +48,16 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <div
       className="s-modal-overlay"
+      role="button"
+      tabIndex={0}
+      aria-label="Close modal backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === "Escape")) {
           onClose();
         }
       }}
