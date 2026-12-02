@@ -64,6 +64,10 @@ api_version = "2026-07"
   uri = "/webhooks/products/update"
   topics = [ "products/update" ]
 
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app_subscriptions/update"
+  topics = [ "app_subscriptions/update" ]
+
 [auth]
 redirect_urls = [
   "https://<YOUR_STAGING_DOMAIN>/auth/callback"

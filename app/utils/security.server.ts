@@ -269,9 +269,11 @@ export function sanitizeErrorMessage(err: unknown, defaultMessage = "An unexpect
 
   const rawMessage = err instanceof Error ? err.message : String(err);
 
-  // Mask sensitive credentials, tokens, and authorization values
+  // Mask sensitive credentials, tokens, connection URIs, and authorization values
   if (
-    /access_?token|api_?secret|refresh_?token|bearer\s+|password|authorization:|cookie:/i.test(rawMessage)
+    /access_?token|api_?secret|refresh_?token|bearer\s+|password|authorization:|cookie:|postgres(?:ql)?:\/\/|rediss?:\/\/|[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^@\s]+@|\bshpat_[a-z0-9_]+|\bshpss_[a-z0-9_]+|\bnpg_[a-z0-9_]+|SHOPIFY_API_SECRET/i.test(
+      rawMessage
+    )
   ) {
     return "An authorization or credential error occurred. Please refresh the page.";
   }

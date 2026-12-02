@@ -1,8 +1,12 @@
-import prisma from "../db.server";
-import { triggerOptimizationQueue } from "./queue.server";
-import { unauthenticated } from "../shopify.server";
-import { canUseAutomaticOptimization, getMonthlyUsage } from "./billing.server";
 import path from "node:path";
+import prisma from "../db.server";
+import { unauthenticated } from "../shopify.server";
+import { canUseAutomaticOptimization, canUseFormat, getMonthlyUsage, withShopQuotaLock } from "./billing.server";
+import { normalizeCdnUrlBase, shouldSkipWebhookImageUpdate } from "../utils/webhookEcho.server";
+import { fetchProductMediaFromAdmin, type DetectedCatalogImage } from "./shopifyCatalog.server";
+import { productWebhookDeliveryStore } from "../utils/webhookIdempotency.server";
+
+export { normalizeCdnUrlBase, shouldSkipWebhookImageUpdate };
 
 export interface ProductWebhookInput {
   shop: string;
@@ -10,6 +14,7 @@ export interface ProductWebhookInput {
   payload: Record<string, unknown>;
   admin?: { graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response> };
   session?: unknown;
+  webhookId?: string | null;
 }
 
 export interface ProductWebhookResult {
@@ -20,14 +25,7 @@ export interface ProductWebhookResult {
   error?: string;
 }
 
-interface DetectedMediaImage {
-  shopifyImageId: string;
-  shopifyMediaId?: string | null;
-  imageUrl: string;
-  width?: number | null;
-  height?: number | null;
-  altText?: string | null;
-}
+type DetectedMediaImage = DetectedCatalogImage;
 
 /**
  * Extracts clean filename and format extension from an image URL.
@@ -136,134 +134,12 @@ function extractImagesFromPayload(payload: Record<string, unknown>): DetectedMed
 }
 
 /**
- * Queries Shopify Admin GraphQL for current product media and images when payload data is incomplete.
- */
-async function fetchProductMediaFromAdmin(
-  adminClient: { graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response> },
-  shopifyProductId: string
-): Promise<DetectedMediaImage[]> {
-  const imagesMap = new Map<string, DetectedMediaImage>();
-
-  try {
-    const response = await adminClient.graphql(
-      `#graphql
-      query getProductMediaAndImages($id: ID!) {
-        product(id: $id) {
-          id
-          title
-          handle
-          status
-          vendor
-          productType
-          images(first: 50) {
-            nodes {
-              id
-              url
-              width
-              height
-              altText
-            }
-          }
-          media(first: 50) {
-            nodes {
-              ... on MediaImage {
-                id
-                image {
-                  id
-                  url
-                  width
-                  height
-                  altText
-                }
-              }
-            }
-          }
-        }
-      }
-      `,
-      {
-        variables: { id: shopifyProductId },
-      }
-    );
-
-    interface ProductMediaGraphQLResponse {
-      data?: {
-        product?: {
-          images?: {
-            nodes?: Array<{
-              id: string;
-              url: string;
-              width?: number | null;
-              height?: number | null;
-              altText?: string | null;
-            }>;
-          };
-          media?: {
-            nodes?: Array<{
-              id: string;
-              image?: {
-                id?: string;
-                url?: string;
-                width?: number | null;
-                height?: number | null;
-                altText?: string | null;
-              };
-            }>;
-          };
-        };
-      };
-    }
-    const json = (await response.json()) as ProductMediaGraphQLResponse;
-    const product = json.data?.product;
-    if (!product) return [];
-
-    // Parse product.images
-    if (product.images?.nodes) {
-      for (const node of product.images.nodes) {
-        if (node.id && node.url) {
-          imagesMap.set(node.id, {
-            shopifyImageId: node.id,
-            imageUrl: node.url,
-            width: node.width,
-            height: node.height,
-            altText: node.altText,
-          });
-        }
-      }
-    }
-
-    // Parse product.media
-    if (product.media?.nodes) {
-      for (const node of product.media.nodes) {
-        if (node.id && node.image?.url) {
-          const imgId = node.image.id || node.id;
-          if (!imagesMap.has(imgId)) {
-            imagesMap.set(imgId, {
-              shopifyImageId: imgId,
-              shopifyMediaId: node.id,
-              imageUrl: node.image.url,
-              width: node.image.width,
-              height: node.image.height,
-              altText: node.image.altText,
-            });
-          }
-        }
-      }
-    }
-  } catch (err: unknown) {
-    const errMsg = err instanceof Error ? err.message : "Admin GraphQL fetch error";
-    console.warn(`[AUTO-OPTIMIZE] Admin GraphQL fetch for ${shopifyProductId} skipped/failed:`, errMsg);
-  }
-
-  return Array.from(imagesMap.values());
-}
-
-/**
  * Handles incoming Shopify product webhooks (products/create, products/update).
- * Idempotent, safe against duplicates, and respects ShopSettings.autoOptimize.
+ * Idempotent, deduplicated by X-Shopify-Webhook-Id + DB constraints, safe against
+ * uninstalled shops and webhook echo loops, and respects ShopSettings.autoOptimize.
  */
 export async function handleProductWebhook(input: ProductWebhookInput): Promise<ProductWebhookResult> {
-  const { shop, payload, admin } = input;
+  const { shop, topic, payload, admin, webhookId } = input;
 
   if (!shop || typeof shop !== "string") {
     console.warn("[AUTO-OPTIMIZE] Invalid webhook: missing shop domain");
@@ -275,17 +151,34 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
     return { success: false, reason: "INVALID_WEBHOOK_PAYLOAD" };
   }
 
+  const dedup = productWebhookDeliveryStore.tryBeginDelivery({
+    shop,
+    topic: topic || "products",
+    webhookId,
+  });
+
+  if (!dedup.accepted) {
+    console.log(
+      `[AUTO-OPTIMIZE] Duplicate webhook delivery skipped (${dedup.reason}) for ${shop} (${topic})`
+    );
+    return {
+      success: true,
+      skipped: true,
+      reason: dedup.reason || "duplicate_webhook_delivery",
+      jobsCreated: 0,
+    };
+  }
+
+  let finishedCleanly = false;
   try {
-    // 1. Identify Shopify store in database
+    // 1. Identify Shopify store in database without re-marking an uninstalled store as installed
     const shopRecord = await prisma.shop.upsert({
       where: { shopifyDomain: shop },
       create: {
         shopifyDomain: shop,
         installed: true,
       },
-      update: {
-        installed: true,
-      },
+      update: {},
       include: {
         settings: true,
       },
@@ -293,7 +186,19 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
 
     if (!shopRecord) {
       console.warn(`[AUTO-OPTIMIZE] Shop record could not be resolved for: ${shop}`);
+      finishedCleanly = true;
       return { success: false, reason: "UNKNOWN_SHOP" };
+    }
+
+    if (!shopRecord.installed) {
+      console.log(`[AUTO-OPTIMIZE] Skipping webhook for uninstalled shop: ${shop}`);
+      finishedCleanly = true;
+      return {
+        success: true,
+        skipped: true,
+        reason: "shop_uninstalled",
+        jobsCreated: 0,
+      };
     }
 
     // 2. Check ShopSettings.autoOptimize
@@ -312,6 +217,7 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
     console.log(`[AUTO-OPTIMIZE] Settings loaded\nautoOptimize: ${Boolean(settings.autoOptimize)}`);
 
     if (!settings.autoOptimize) {
+      finishedCleanly = true;
       return {
         success: true,
         skipped: true,
@@ -324,6 +230,7 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
     const rawProductId = String(payload.id || "");
     if (!rawProductId) {
       console.warn(`[AUTO-OPTIMIZE] Missing product ID in payload for ${shop}`);
+      finishedCleanly = true;
       return { success: false, reason: "MISSING_PRODUCT_ID" };
     }
 
@@ -336,7 +243,7 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
     // 4. Extract images from payload
     let detectedImages = extractImagesFromPayload(payload);
 
-    // Enrich with shopifyMediaId from Admin GraphQL if missing
+    // Enrich with shopifyMediaId from paginated + retried Admin GraphQL if missing
     const hasMissingMediaId = detectedImages.some((img) => !img.shopifyMediaId);
     if (detectedImages.length === 0 || hasMissingMediaId) {
       let activeAdmin = admin;
@@ -350,7 +257,7 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
       }
 
       if (activeAdmin) {
-        const adminImages = await fetchProductMediaFromAdmin(activeAdmin, shopifyProductId);
+        const adminImages = await fetchProductMediaFromAdmin(activeAdmin, shopifyProductId, shop);
         if (detectedImages.length === 0) {
           detectedImages = adminImages;
         } else {
@@ -407,80 +314,150 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
       },
     });
 
-    // 5. Check Plan Permission and Usage Limits for Automatic Optimization
+    // 5. Check Plan Permission and Target Format Entitlement for Automatic Optimization
     const isAutoAllowed = await canUseAutomaticOptimization(shop);
     if (!isAutoAllowed) {
       console.log(`[BILLING] Automatic optimization skipped for ${shop}: Feature not included in current plan.`);
+      finishedCleanly = true;
       return { success: true, skipped: true, reason: "auto_optimize_plan_restricted", jobsCreated: 0 };
     }
 
-    const usage = await getMonthlyUsage(shop);
-    if (usage.remaining <= 0) {
-      console.log(`[BILLING] Automatic optimization skipped for ${shop}: Monthly limit reached (${usage.used}/${usage.limit}).`);
-      return { success: true, skipped: true, reason: "monthly_limit_reached", jobsCreated: 0 };
+    let targetFormat: "avif" | "webp" | "original" = settings.enableAvif
+      ? "avif"
+      : settings.enableWebP
+        ? "webp"
+        : "original";
+
+    if (targetFormat === "avif") {
+      const avifAllowed = await canUseFormat(shop, "avif");
+      if (!avifAllowed) {
+        console.warn(`[BILLING] Shop ${shop} requested AVIF without AVIF plan entitlement; falling back to webp.`);
+        targetFormat = "webp";
+      }
     }
 
-    // 6. Synchronize Images and create OptimizationJobs (up to remaining limit)
-    let jobsCreated = 0;
-
-    for (const detected of detectedImages) {
-      if (jobsCreated >= usage.remaining) {
-        console.log(`[BILLING] Auto-optimization capped by remaining monthly limit (${usage.remaining}).`);
-        break;
+    // 6. Transaction-safe quota reservation and batched idempotent OptimizationJob creation
+    const jobsCreated = await withShopQuotaLock(shop, async (tx) => {
+      const usage = await getMonthlyUsage(shop, tx);
+      if (usage.remaining <= 0) {
+        console.log(`[BILLING] Automatic optimization skipped for ${shop}: Monthly limit reached (${usage.used}/${usage.limit}).`);
+        return 0;
       }
-      const { shopifyImageId, shopifyMediaId, imageUrl } = detected;
-      if (!shopifyImageId || !imageUrl) continue;
 
-      console.log(`[AUTO-OPTIMIZE] Checking image: ${shopifyImageId}`);
-
-      const { fileName: originalFileName, format: originalFormat } = extractImageMetadata(
-        imageUrl,
-        `${productRecord.title || "product"}-${shopifyImageId.split("/").pop()}`
+      const incomingImageIds = Array.from(
+        new Set(detectedImages.map((d) => d.shopifyImageId).filter(Boolean))
+      );
+      const incomingMediaIds = Array.from(
+        new Set(detectedImages.map((d) => d.shopifyMediaId).filter((v): v is string => Boolean(v)))
       );
 
-      // Check if image already exists in database
-      const existingImage = await prisma.image.findUnique({
-        where: {
-          shopId_shopifyImageId: {
-            shopId: shopRecord.id,
-            shopifyImageId,
-          },
-        },
-      });
+      const preloadedImages =
+        incomingImageIds.length > 0 || incomingMediaIds.length > 0
+          ? await tx.image.findMany({
+              where: {
+                shopId: shopRecord.id,
+                OR: [
+                  ...(incomingImageIds.length > 0 ? [{ shopifyImageId: { in: incomingImageIds } }] : []),
+                  ...(incomingMediaIds.length > 0
+                    ? [
+                        { shopifyMediaId: { in: incomingMediaIds } },
+                        { shopifyImageId: { in: incomingMediaIds } },
+                      ]
+                    : []),
+                ],
+              },
+            })
+          : [];
 
-      let imageRecord;
+      const existingImageByKey = new Map<string, (typeof preloadedImages)[number]>();
+      for (const img of preloadedImages) {
+        existingImageByKey.set(img.shopifyImageId, img);
+        if (img.shopifyMediaId) {
+          existingImageByKey.set(img.shopifyMediaId, img);
+        }
+      }
 
-      if (!existingImage) {
-        console.log(`[AUTO-OPTIMIZE] Active job exists: no`);
-        // Create new local Image record
-        imageRecord = await prisma.image.create({
-          data: {
-            shopId: shopRecord.id,
-            productId: productRecord.id,
-            shopifyImageId,
-            shopifyMediaId: shopifyMediaId || null,
-            originalUrl: imageUrl,
-            originalFileName,
-            originalFormat,
-            originalWidth: detected.width || null,
-            originalHeight: detected.height || null,
-            status: "PENDING",
-          },
-        });
-      } else {
-        // Image already exists in database: check if source URL changed
-        const urlChanged = existingImage.originalUrl !== imageUrl;
+      const preloadedImageIds = preloadedImages.map((img) => img.id);
+      const preloadedJobs =
+        preloadedImageIds.length > 0
+          ? await tx.optimizationJob.findMany({
+              where: {
+                shopId: shopRecord.id,
+                imageId: { in: preloadedImageIds },
+              },
+              orderBy: { createdAt: "desc" },
+            })
+          : [];
 
-        if (!urlChanged) {
-          // 1. Check if an active job (PENDING or PROCESSING) already exists for this image
-          const existingActiveJob = await prisma.optimizationJob.findFirst({
-            where: {
+      const activeJobByImageId = new Map<string, (typeof preloadedJobs)[number]>();
+      const latestJobByImageId = new Map<string, (typeof preloadedJobs)[number]>();
+      for (const jobRow of preloadedJobs) {
+        if (!latestJobByImageId.has(jobRow.imageId)) {
+          latestJobByImageId.set(jobRow.imageId, jobRow);
+        }
+        if (
+          (jobRow.status === "PENDING" || jobRow.status === "PROCESSING") &&
+          !activeJobByImageId.has(jobRow.imageId)
+        ) {
+          activeJobByImageId.set(jobRow.imageId, jobRow);
+        }
+      }
+
+      let createdCount = 0;
+
+      for (const detected of detectedImages) {
+        if (createdCount >= usage.remaining) {
+          console.log(`[BILLING] Auto-optimization capped by remaining monthly limit (${usage.remaining}).`);
+          break;
+        }
+        const { shopifyImageId, shopifyMediaId, imageUrl } = detected;
+        if (!shopifyImageId || !imageUrl) continue;
+
+        console.log(`[AUTO-OPTIMIZE] Checking image: ${shopifyImageId}`);
+
+        const { fileName: originalFileName, format: originalFormat } = extractImageMetadata(
+          imageUrl,
+          `${productRecord.title || "product"}-${shopifyImageId.split("/").pop()}`
+        );
+
+        const existingImage =
+          existingImageByKey.get(shopifyImageId) ||
+          (shopifyMediaId ? existingImageByKey.get(shopifyMediaId) : undefined);
+
+        let imageRecord;
+
+        if (!existingImage) {
+          console.log(`[AUTO-OPTIMIZE] Active job exists: no`);
+          imageRecord = await tx.image.create({
+            data: {
               shopId: shopRecord.id,
-              imageId: existingImage.id,
-              status: { in: ["PENDING", "PROCESSING"] },
+              productId: productRecord.id,
+              shopifyImageId,
+              shopifyMediaId: shopifyMediaId || null,
+              originalUrl: imageUrl,
+              originalFileName,
+              originalFormat,
+              originalWidth: detected.width || null,
+              originalHeight: detected.height || null,
+              status: "PENDING",
             },
           });
+          existingImageByKey.set(shopifyImageId, imageRecord);
+          if (shopifyMediaId) {
+            existingImageByKey.set(shopifyMediaId, imageRecord);
+          }
+        } else {
+          // 1. Prevent webhook echo loops: ignore URL updates caused by our own fileUpdate optimization
+          const echoCheck = shouldSkipWebhookImageUpdate(existingImage, imageUrl, shopifyMediaId);
+          if (echoCheck.skip) {
+            console.log(
+              `[AUTO-OPTIMIZE] Webhook echo / optimized asset skipped (${echoCheck.reason}) for ${shopifyImageId}`
+            );
+            continue;
+          }
 
+          // 2. Skip if an active job (PENDING or PROCESSING) already exists
+          const existingActiveJob = activeJobByImageId.get(existingImage.id);
           console.log(`[AUTO-OPTIMIZE] Active job exists: ${existingActiveJob ? "yes" : "no"}`);
 
           if (existingActiveJob) {
@@ -490,95 +467,86 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
             continue;
           }
 
-          // 2. If already processed/optimized or job exists and URL unchanged, check if it was falsely completed
-          const existingJob = await prisma.optimizationJob.findFirst({
-            where: {
-              shopId: shopRecord.id,
-              imageId: existingImage.id,
-            },
-            orderBy: { createdAt: "desc" },
-          });
+          // 3. Skip if already processed (COMPLETED / FAILED) and original URL has not legitimately changed
+          const existingJob = latestJobByImageId.get(existingImage.id);
 
-          // Check if this was a false completed record from previous bug:
-          // where status was OPTIMIZED but optimizedUrl was identical to originalUrl
           const isFalselyCompleted =
             existingImage.status === "OPTIMIZED" &&
             Boolean(existingImage.optimizedUrl) &&
             existingImage.optimizedUrl === existingImage.originalUrl;
 
-          if (!isFalselyCompleted && (existingJob || existingImage.status === "OPTIMIZED" || existingImage.status === "FAILED")) {
+          const normIncoming = normalizeCdnUrlBase(imageUrl);
+          const normOriginal = normalizeCdnUrlBase(existingImage.originalUrl);
+          const urlChanged = Boolean(normOriginal && normIncoming !== normOriginal);
+
+          if (
+            !urlChanged &&
+            !isFalselyCompleted &&
+            (existingJob || existingImage.status === "OPTIMIZED" || existingImage.status === "FAILED")
+          ) {
             console.log(
               `[AUTO-OPTIMIZE] Duplicate job skipped: Image ${shopifyImageId} already exists with status ${existingImage.status}`
             );
             continue;
           }
 
-          if (isFalselyCompleted) {
-            console.log(
-              `[AUTO-OPTIMIZE] Image ${shopifyImageId} was previously falsely completed (URL unchanged). Re-queuing for real optimization.`
-            );
-          }
+          // Never overwrite an established originalUrl on updates
+          imageRecord = await tx.image.update({
+            where: { id: existingImage.id },
+            data: {
+              ...(existingImage.originalUrl ? {} : { originalUrl: imageUrl }),
+              originalFileName: existingImage.originalFileName || originalFileName,
+              originalFormat: existingImage.originalFormat || originalFormat,
+              originalWidth: existingImage.originalWidth || detected.width || null,
+              originalHeight: existingImage.originalHeight || detected.height || null,
+              shopifyMediaId: shopifyMediaId || existingImage.shopifyMediaId,
+              ...(isFalselyCompleted || urlChanged
+                ? { status: "PENDING" }
+                : {}),
+            },
+          });
+          existingImageByKey.set(shopifyImageId, imageRecord);
         }
 
-        // Image source URL changed or was falsely completed: update record and reset to PENDING
-        imageRecord = await prisma.image.update({
-          where: { id: existingImage.id },
+        if (activeJobByImageId.has(imageRecord.id)) {
+          continue;
+        }
+
+        const job = await tx.optimizationJob.create({
           data: {
-            originalUrl: imageUrl,
-            originalFileName: originalFileName || existingImage.originalFileName,
-            originalFormat: originalFormat || existingImage.originalFormat,
-            originalWidth: detected.width || existingImage.originalWidth,
-            originalHeight: detected.height || existingImage.originalHeight,
-            shopifyMediaId: shopifyMediaId || existingImage.shopifyMediaId,
+            shopId: shopRecord.id,
+            productId: productRecord.id,
+            imageId: imageRecord.id,
             status: "PENDING",
-            optimizedUrl: null,
+            targetFormat,
+            quality: settings.compressionQuality || 80,
+            originalSizeBytes: imageRecord.originalSizeBytes || null,
           },
         });
+        activeJobByImageId.set(imageRecord.id, job);
+        latestJobByImageId.set(imageRecord.id, job);
+
+        console.log(`[AUTO-OPTIMIZE] Optimization job created\nJob ID: ${job.id}`);
+        createdCount++;
       }
 
-      console.log(`[AUTO-OPTIMIZE] Local image created/found`);
+      return createdCount;
+    });
 
-      // Final check before job creation to avoid duplicate active jobs
-      const existingActiveJob = await prisma.optimizationJob.findFirst({
-        where: {
-          shopId: shopRecord.id,
-          imageId: imageRecord.id,
-          status: { in: ["PENDING", "PROCESSING"] },
-        },
-      });
-
-      if (existingActiveJob) {
-        console.log(
-          `[AUTO-OPTIMIZE] Duplicate job skipped: Active job (${existingActiveJob.status}) already exists for ${shopifyImageId}`
-        );
-        continue;
+    if (jobsCreated === 0) {
+      const usageAfter = await getMonthlyUsage(shop);
+      if (usageAfter.remaining <= 0) {
+        finishedCleanly = true;
+        return { success: true, skipped: true, reason: "monthly_limit_reached", jobsCreated: 0 };
       }
-
-      // Create OptimizationJob with status PENDING
-      const targetFormat = settings.enableAvif ? "avif" : settings.enableWebP ? "webp" : "original";
-
-      const job = await prisma.optimizationJob.create({
-        data: {
-          shopId: shopRecord.id,
-          productId: productRecord.id,
-          imageId: imageRecord.id,
-          status: "PENDING",
-          targetFormat,
-          quality: settings.compressionQuality || 80,
-          originalSizeBytes: imageRecord.originalSizeBytes || null,
-        },
-      });
-
-      console.log(`[AUTO-OPTIMIZE] Optimization job created\nJob ID: ${job.id}`);
-      jobsCreated++;
     }
 
-    // 7. Trigger the existing optimization queue in background
+    // 7. Jobs are persisted in PostgreSQL for execution by the dedicated background worker
     if (jobsCreated > 0) {
-      console.log(`[AUTO-OPTIMIZE] Queue processor triggered`);
-      triggerOptimizationQueue(shop);
+      console.log(`[AUTO-OPTIMIZE] Persisted ${jobsCreated} durable job(s) in queue for worker execution (${shop})`);
     }
 
+    finishedCleanly = true;
     return {
       success: true,
       jobsCreated,
@@ -590,5 +558,11 @@ export async function handleProductWebhook(input: ProductWebhookInput): Promise<
       success: false,
       error: safeError,
     };
+  } finally {
+    if (finishedCleanly) {
+      productWebhookDeliveryStore.markCompleted(dedup.deliveryKey);
+    } else {
+      productWebhookDeliveryStore.releaseInFlight(dedup.deliveryKey);
+    }
   }
 }

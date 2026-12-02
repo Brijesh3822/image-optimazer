@@ -155,7 +155,7 @@ export const StatusBadge: React.FC<{ status: string; size?: "sm" | "md" }> = ({ 
     case "RESTORED":
       return (
         <Badge variant="warning" size={size}>
-          {norm === "RESTORED" ? "Restored" : "Skipped"}
+          {norm === "RESTORED" ? "Skipped (Original Kept)" : "Skipped"}
         </Badge>
       );
     case "CANCELLED":

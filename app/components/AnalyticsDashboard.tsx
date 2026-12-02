@@ -18,6 +18,7 @@ import { MetricCard } from "./ui/MetricCard";
 import { ChartCard } from "./ui/ChartCard";
 import { DateRangeSelector } from "./ui/DateRangeSelector";
 import { formatBytes, formatPercentage, formatDate } from "../utils/formatters";
+import { StatusBadge } from "./ui/StatusBadge";
 import {
   Images,
   ShieldCheck,
@@ -275,7 +276,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
           gap: "18px",
         }}
       >
@@ -328,7 +329,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
           gap: "18px",
         }}
       >
@@ -510,20 +511,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     </div>
 
                     <div style={{ textAlign: "right", flexShrink: 0 }}>
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          fontWeight: 800,
-                          padding: "3px 8px",
-                          borderRadius: "9999px",
-                          background: isSuccess ? "#dcfce7" : "#fee2e2",
-                          color: isSuccess ? "#15803d" : "#b91c1c",
-                          border: `1px solid ${isSuccess ? "#bbf7d0" : "#fecaca"}`,
-                          display: "inline-block",
-                        }}
-                      >
-                        {isSuccess ? `-${formatBytes(opt.savedBytes)}` : "Failed"}
-                      </span>
+                      <StatusBadge
+                        status={isSuccess ? "COMPLETED" : "FAILED"}
+                        label={isSuccess ? `-${formatBytes(opt.savedBytes)}` : "Failed"}
+                        size="sm"
+                      />
                     </div>
                   </div>
                 );

@@ -5,6 +5,7 @@ import { createReadableStreamFromReadable } from "@react-router/node";
 import { type EntryContext } from "react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { applySecurityHeadersToHeaders } from "./utils/securityHeaders.server";
 
 export const streamTimeout = 5000;
 
@@ -15,6 +16,8 @@ export default async function handleRequest(
   reactRouterContext: EntryContext
 ) {
   addDocumentResponseHeaders(request, responseHeaders);
+  const shopParam = new URL(request.url).searchParams.get("shop") || undefined;
+  applySecurityHeadersToHeaders(responseHeaders, shopParam, { isApi: false, noStore: true });
   const userAgent = request.headers.get("user-agent");
   const callbackName = isbot(userAgent ?? '')
     ? "onAllReady"

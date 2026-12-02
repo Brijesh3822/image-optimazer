@@ -3,10 +3,13 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
 import { sanitizeErrorMessage } from "../utils/security.server";
+import { secureJsonResponse } from "../utils/securityHeaders.server";
+import { updateShopifyFileAltText } from "../services/shopifyFileOptimizer.server";
+import { ShopifyThrottledError } from "../utils/workerRetry.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   if (request.method.toUpperCase() !== "POST" && request.method.toUpperCase() !== "PUT") {
-    return Response.json(
+    return secureJsonResponse(
       { success: false, error: "Method not allowed. Use POST or PUT." },
       { status: 405 }
     );
@@ -19,7 +22,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     admin = authResult.admin;
     session = authResult.session;
   } catch {
-    return Response.json(
+    return secureJsonResponse(
       {
         success: false,
         code: "SHOPIFY_AUTH_ERROR",
@@ -48,82 +51,32 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       body = Object.fromEntries(formData);
     }
   } catch {
-    return Response.json(
+    return secureJsonResponse(
       { success: false, error: "Invalid JSON request payload." },
-      { status: 400 }
+      { status: 400 },
+      session.shop
     );
   }
 
   const { fileId, altText, previousAltText } = body || {};
 
   if (!fileId || typeof fileId !== "string" || !fileId.startsWith("gid://shopify/")) {
-    return Response.json(
+    return secureJsonResponse(
       { success: false, error: "Invalid or missing Shopify fileId. Must be a valid Shopify GID." },
-      { status: 400 }
+      { status: 400 },
+      session.shop
     );
   }
 
   const cleanAltText = typeof altText === "string" ? altText.trim().slice(0, 512) : null;
 
   try {
-    const mutationResponse = await admin.graphql(
-      `#graphql
-        mutation fileUpdate($files: [FileUpdateInput!]!) {
-          fileUpdate(files: $files) {
-            files {
-              id
-              alt
-              fileStatus
-            }
-            userErrors {
-              field
-              message
-            }
-          }
-        }
-      `,
-      {
-        variables: {
-          files: [
-            {
-              id: fileId,
-              alt: cleanAltText,
-            },
-          ],
-        },
-      }
+    const { altText: finalAlt } = await updateShopifyFileAltText(
+      admin,
+      session.shop,
+      fileId,
+      cleanAltText
     );
-
-    interface ShopifyGraphQLResponse {
-      data?: {
-        fileUpdate?: {
-          files?: Array<{ alt?: string | null }>;
-          userErrors?: Array<{ message: string; field?: string[] }>;
-        };
-      };
-      errors?: Array<{ message: string }>;
-    }
-    const result = (await mutationResponse.json()) as ShopifyGraphQLResponse;
-
-    if (result.errors && result.errors.length > 0) {
-      const errMsg = result.errors.map((e) => e.message).join(", ");
-      return Response.json(
-        { success: false, error: sanitizeErrorMessage(`Shopify GraphQL error: ${errMsg}`, "Shopify rejected the alt text update.") },
-        { status: 400 }
-      );
-    }
-
-    const userErrors = result.data?.fileUpdate?.userErrors || [];
-    if (userErrors.length > 0) {
-      const errMsg = userErrors.map((e) => e.message).join(", ");
-      return Response.json(
-        { success: false, error: sanitizeErrorMessage(errMsg, "Shopify rejected the alt text update.") },
-        { status: 400 }
-      );
-    }
-
-    const updatedFile = result.data?.fileUpdate?.files?.[0];
-    const finalAlt = updatedFile?.alt ?? cleanAltText;
 
     // Record alt text change history in Prisma
     try {
@@ -141,20 +94,42 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       console.warn(`[AltText] Could not save history record for ${fileId}:`, historyMsg);
     }
 
-    return Response.json({
-      success: true,
-      data: {
-        fileId,
-        altText: finalAlt,
-        updated: true,
+    return secureJsonResponse(
+      {
+        success: true,
+        data: {
+          fileId,
+          altText: finalAlt,
+          updated: true,
+        },
       },
-    });
+      { status: 200 },
+      session.shop
+    );
   } catch (error: unknown) {
+    if (error instanceof ShopifyThrottledError) {
+      const retryAfterSec = Math.max(1, Math.ceil((error.retryAfterMs || 5000) / 1000));
+      return secureJsonResponse(
+        {
+          success: false,
+          code: "SHOPIFY_THROTTLED",
+          retryAfterSeconds: retryAfterSec,
+          error: `Shopify API rate limit reached. Waiting ${retryAfterSec}s before retrying.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(retryAfterSec) },
+        },
+        session.shop
+      );
+    }
     const rawError = error instanceof Error ? error.message : "Unable to update alt text in Shopify.";
     console.error("[AltText] Failed to update alt text:", rawError);
-    return Response.json(
+    const isClientRejection = /Shopify GraphQL error:|invalid|not found|access denied|write_files/i.test(rawError);
+    return secureJsonResponse(
       { success: false, error: sanitizeErrorMessage(rawError, "Unable to update alt text in Shopify.") },
-      { status: 500 }
+      { status: isClientRejection ? 400 : 500 },
+      session.shop
     );
   }
 };

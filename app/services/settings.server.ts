@@ -1,11 +1,13 @@
 import prisma from "../db.server";
 import { canUseFormat, canUseAutomaticOptimization } from "./billing.server";
+import { getPlanConfig, resolveEffectivePlanTier } from "./plans.server";
 
 export interface OptimizationSettings {
   outputFormat: "webp" | "avif" | "original";
   quality: number;
   skipLargerFiles: boolean;
   preserveDimensions: boolean;
+  maxWidth?: number | null;
   autoOptimize: boolean;
 }
 
@@ -14,6 +16,7 @@ export const DEFAULT_STORE_SETTINGS: OptimizationSettings = {
   quality: 80,
   skipLargerFiles: true,
   preserveDimensions: true,
+  maxWidth: null,
   autoOptimize: false,
 };
 
@@ -40,6 +43,16 @@ export function validateSettings(input: Record<string, unknown> | null | undefin
     ? Boolean(input.preserveDimensions)
     : true;
 
+  let maxWidth: number | null = null;
+  if (!preserveDimensions) {
+    const rawMaxWidth = input?.maxWidth !== undefined && input?.maxWidth !== null && input?.maxWidth !== ""
+      ? Number(input.maxWidth)
+      : 2048;
+    maxWidth = Number.isFinite(rawMaxWidth) && rawMaxWidth >= 100
+      ? Math.min(10000, Math.round(rawMaxWidth))
+      : 2048;
+  }
+
   const autoOptimize = input?.autoOptimize !== undefined
     ? Boolean(input.autoOptimize)
     : false;
@@ -49,6 +62,7 @@ export function validateSettings(input: Record<string, unknown> | null | undefin
     quality,
     skipLargerFiles,
     preserveDimensions,
+    maxWidth,
     autoOptimize,
   };
 }
@@ -62,27 +76,38 @@ export async function getStoreSettings(shopDomain: string): Promise<Optimization
   try {
     const shopRecord = await prisma.shop.findUnique({
       where: { shopifyDomain: shopDomain },
-      include: { settings: true },
+      include: { settings: true, subscription: true },
     });
 
     if (!shopRecord || !shopRecord.settings) {
       return DEFAULT_STORE_SETTINGS;
     }
 
+    const effectivePlan = resolveEffectivePlanTier(shopRecord.subscription, {
+      installed: shopRecord.installed,
+    });
+    const planConfig = getPlanConfig(effectivePlan);
     const s = shopRecord.settings;
+
     let outputFormat: "webp" | "avif" | "original" = "webp";
-    if (s.enableAvif) {
+    if (s.enableAvif && planConfig.allowedFormats.includes("avif")) {
       outputFormat = "avif";
-    } else if (!s.enableWebP) {
+    } else if (!s.enableWebP && !s.enableAvif) {
       outputFormat = "original";
     }
+
+    const preserveDimensions = !s.enableResize;
+    const clampedMaxWidth = !preserveDimensions
+      ? Math.min(planConfig.maxDimensions, s.maxWidth || 2048)
+      : null;
 
     return {
       outputFormat,
       quality: s.compressionQuality || 80,
       skipLargerFiles: true, // Safety rule is always enforced
-      preserveDimensions: !s.enableResize,
-      autoOptimize: Boolean(s.autoOptimize),
+      preserveDimensions,
+      maxWidth: clampedMaxWidth,
+      autoOptimize: Boolean(s.autoOptimize) && Boolean(planConfig.automaticOptimization),
     };
   } catch (error) {
     console.error(`[Settings] Error loading settings for ${shopDomain}:`, error);
@@ -131,7 +156,16 @@ export async function saveStoreSettings(
       where: { shopifyDomain: shopDomain },
       create: { shopifyDomain: shopDomain },
       update: {},
+      include: { subscription: true },
     });
+
+    const effectivePlan = resolveEffectivePlanTier(shopRecord.subscription, {
+      installed: shopRecord.installed,
+    });
+    const planConfig = getPlanConfig(effectivePlan);
+    if (!validated.preserveDimensions && validated.maxWidth && validated.maxWidth > planConfig.maxDimensions) {
+      validated.maxWidth = planConfig.maxDimensions;
+    }
 
     await prisma.shopSettings.upsert({
       where: { shopId: shopRecord.id },
@@ -142,6 +176,7 @@ export async function saveStoreSettings(
         enableWebP: validated.outputFormat === "webp",
         enableAvif: validated.outputFormat === "avif",
         enableResize: !validated.preserveDimensions,
+        maxWidth: !validated.preserveDimensions ? validated.maxWidth : null,
       },
       update: {
         autoOptimize: validated.autoOptimize,
@@ -149,6 +184,7 @@ export async function saveStoreSettings(
         enableWebP: validated.outputFormat === "webp",
         enableAvif: validated.outputFormat === "avif",
         enableResize: !validated.preserveDimensions,
+        maxWidth: !validated.preserveDimensions ? validated.maxWidth : null,
       },
     });
 

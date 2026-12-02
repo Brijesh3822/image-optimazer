@@ -1,6 +1,13 @@
+import { addSecurityHeaders } from "../utils/securityHeaders.server";
+
 /**
  * Sliding window in-memory rate limiter.
  * Tracks request timestamps per key (e.g. `shop:api_action`) to enforce rate limits.
+ *
+ * PRODUCTION LIMITATION:
+ * Store state is process-local in Node.js memory. In multi-instance deployments or after
+ * container restarts, counters reset and are not shared across instances. Replace with a
+ * shared store (e.g., Redis / Upstash) before scaling horizontally across multiple replicas.
  */
 
 interface RateLimitRecord {
@@ -8,6 +15,7 @@ interface RateLimitRecord {
 }
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
+const MAX_STORE_KEYS = 10000;
 
 // Periodically clean up stale rate limit entries older than 5 minutes
 const CLEANUP_INTERVAL_MS = 60000;
@@ -15,7 +23,7 @@ let lastCleanup = Date.now();
 
 function cleanupStaleEntries() {
   const now = Date.now();
-  if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
+  if (now - lastCleanup < CLEANUP_INTERVAL_MS && rateLimitStore.size < MAX_STORE_KEYS) return;
   lastCleanup = now;
 
   const fiveMinutesAgo = now - 300000;
@@ -23,6 +31,17 @@ function cleanupStaleEntries() {
     record.timestamps = record.timestamps.filter((ts) => ts > fiveMinutesAgo);
     if (record.timestamps.length === 0) {
       rateLimitStore.delete(key);
+    }
+  }
+
+  // Evict oldest keys if map still exceeds cap
+  if (rateLimitStore.size >= MAX_STORE_KEYS) {
+    const excess = rateLimitStore.size - Math.floor(MAX_STORE_KEYS * 0.8);
+    let removed = 0;
+    for (const key of rateLimitStore.keys()) {
+      rateLimitStore.delete(key);
+      removed++;
+      if (removed >= excess) break;
     }
   }
 }
@@ -102,7 +121,7 @@ export function checkRateLimit(
  * Convenience helper to create a rate-limited JSON response with proper HTTP 429 headers.
  */
 export function createRateLimitResponse(result: RateLimitResult): Response {
-  return Response.json(
+  const res = Response.json(
     {
       success: false,
       code: "RATE_LIMIT_EXCEEDED",
@@ -119,4 +138,5 @@ export function createRateLimitResponse(result: RateLimitResult): Response {
       },
     }
   );
+  return addSecurityHeaders(res, undefined, { isApi: true, noStore: true });
 }

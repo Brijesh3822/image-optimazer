@@ -10,18 +10,23 @@ import { OptimizationHistoryTable, type HistoryRecord } from "../components/Opti
 import { OptimizationSettingsCard } from "../components/OptimizationSettingsCard";
 import { checkShopifyFileScopes } from "../services/shopifyFileOptimizer.server";
 import { getStoreSettings, type OptimizationSettings } from "../services/settings.server";
-import { getQueueStats, triggerOptimizationQueue, type QueueStatistics } from "../services/queue.server";
+import { getQueueStats, type QueueStatistics } from "../services/queue.server";
 import { getAnalyticsData, type AnalyticsResponse } from "../services/analytics.server";
 import { AnalyticsDashboard } from "../components/AnalyticsDashboard";
 import { getMonthlyUsage, syncSubscription, type MonthlyUsageInfo } from "../services/billing.server";
+import { getPlanConfig, needsSubscriptionResync } from "../types/billing";
 import { BillingCard } from "../components/BillingCard";
 import { formatBytes } from "../utils/formatters";
 import { analyzeImageSeo } from "../utils/seoAnalyzer";
-import { sanitizeErrorMessage } from "../utils/security.server";
+import { sanitizeErrorMessage, validateSafeDownloadUrl } from "../utils/security.server";
+import { executeShopifyGraphQLWithRetry } from "../services/shopifyRetry.server";
+import { paginateShopifyConnection } from "../utils/shopifyPagination.server";
+import { ShopifyThrottledError } from "../utils/workerRetry.server";
 import { MetricCard } from "../components/ui/MetricCard";
 import { Sidebar } from "../components/layout/Sidebar";
 import { Header } from "../components/layout/Header";
 import { HelpModal } from "../components/HelpModal";
+import { Button } from "../components/ui/Button";
 import {
   Sparkles,
   Zap,
@@ -101,6 +106,10 @@ type GraphqlProductsResponse = {
       myshopifyDomain?: string | null;
     };
     products?: {
+      pageInfo?: {
+        hasNextPage?: boolean | null;
+        endCursor?: string | null;
+      } | null;
       nodes?: ShopifyProductNode[];
     };
   };
@@ -129,6 +138,8 @@ type LoaderData = {
   connected: boolean;
   error: string | null;
   filesError: string | null;
+  filesTruncated?: boolean;
+  productsTruncated?: boolean;
   hasWriteFiles: boolean;
   hasReadFiles: boolean;
   reauthUrl: string;
@@ -146,6 +157,8 @@ type LoaderData = {
   queueStats: QueueStatistics;
   analytics: AnalyticsResponse | null;
   usage: MonthlyUsageInfo;
+  billingNotice?: { type: "success" | "warning" | "error"; text: string } | null;
+  initialTab?: "DASHBOARD" | "BILLING";
 };
 
 
@@ -252,123 +265,201 @@ function normalizeShopifyFile(node: ShopifyFileNode): ShopifyFile {
   };
 }
 
-async function fetchAllShopifyFiles(admin: {
-  graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response>;
-}): Promise<{ files: ShopifyFile[]; filesError: string | null }> {
-  const allFiles: ShopifyFile[] = [];
-  let hasNextPage = true;
-  let after: string | null = null;
+const MAX_SSR_PRODUCT_PAGES = 10;
+const MAX_SSR_PRODUCTS = 500;
+const MAX_SSR_FILE_PAGES = 10;
+const MAX_SSR_FILES = 1000;
+const MAX_SSR_HEAD_PROBES = 25;
+const SSR_HEAD_CONCURRENCY = 5;
 
-  while (hasNextPage) {
-    const response = await admin.graphql(
-      `#graphql
-        query GetShopifyFiles($first: Int!, $after: String) {
-          files(first: $first, after: $after) {
-            edges {
-              cursor
-              node {
-                id
-                alt
-                createdAt
-                updatedAt
-                fileStatus
-                __typename
+async function fetchAllShopifyFiles(
+  admin: {
+    graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response>;
+  },
+  shopDomain: string,
+  signal?: AbortSignal
+): Promise<{ files: ShopifyFile[]; filesError: string | null; filesTruncated: boolean }> {
+  const result = await paginateShopifyConnection<ShopifyFile>({
+    maxPages: MAX_SSR_FILE_PAGES,
+    maxItems: MAX_SSR_FILES,
+    interPageDelayMs: 50,
+    signal,
+    fetchPage: async (after) => {
+      const json = await executeShopifyGraphQLWithRetry<GraphqlFilesResponse>(
+        () =>
+          admin.graphql(
+            `#graphql
+              query GetShopifyFiles($first: Int!, $after: String) {
+                files(first: $first, after: $after) {
+                  edges {
+                    cursor
+                    node {
+                      id
+                      alt
+                      createdAt
+                      updatedAt
+                      fileStatus
+                      __typename
 
-                ... on MediaImage {
-                  image {
-                    url
-                    width
-                    height
-                  }
-                  originalSource {
-                    fileSize
-                  }
-                  mimeType
-                }
+                      ... on MediaImage {
+                        image {
+                          url
+                          width
+                          height
+                        }
+                        originalSource {
+                          fileSize
+                        }
+                        mimeType
+                      }
 
-                ... on GenericFile {
-                  url
-                  originalFileSize
-                  mimeType
-                }
+                      ... on GenericFile {
+                        url
+                        originalFileSize
+                        mimeType
+                      }
 
-                ... on Video {
-                  originalSource {
-                    url
-                    fileSize
-                    width
-                    height
-                    format
-                    mimeType
-                  }
-                  preview {
-                    image {
-                      url
-                      width
-                      height
+                      ... on Video {
+                        originalSource {
+                          url
+                          fileSize
+                          width
+                          height
+                          format
+                          mimeType
+                        }
+                        preview {
+                          image {
+                            url
+                            width
+                            height
+                          }
+                        }
+                      }
+
+                      ... on Model3d {
+                        preview {
+                          image {
+                            url
+                            width
+                            height
+                          }
+                        }
+                      }
                     }
                   }
-                }
 
-                ... on Model3d {
-                  preview {
-                    image {
-                      url
-                      width
-                      height
-                    }
+                  pageInfo {
+                    hasNextPage
+                    endCursor
                   }
                 }
               }
+            `,
+            {
+              variables: {
+                first: 100,
+                after,
+              },
             }
-
-            pageInfo {
-              hasNextPage
-              endCursor
-            }
-          }
+          ),
+        {
+          operation: "GetShopifyFiles",
+          shopDomain,
+          maxInlineRetries: 2,
+          inlineWaitCapMs: 2500,
+          signal,
         }
-      `,
-      {
-        variables: {
-          first: 100,
-          after,
-        },
-      },
-    );
+      );
 
-    const json = (await response.json()) as GraphqlFilesResponse;
-
-    if (json.errors) {
-      console.error("Shopify Files GraphQL errors:", JSON.stringify(json.errors, null, 2));
-      return {
-        files: [],
-        filesError: json.errors.map((error) => error.message).join(", ") || "Unable to load Shopify files.",
-      };
-    }
-
-    const edges = json.data?.files?.edges ?? [];
-    const pageInfo = json.data?.files?.pageInfo;
-
-    for (const edge of edges) {
-      const node = edge?.node;
-      if (node) {
-        allFiles.push(normalizeShopifyFile(node));
+      if (json.errors && json.errors.length > 0) {
+        throw new Error(
+          json.errors.map((error) => error.message).join(", ") || "Unable to load Shopify files."
+        );
       }
-    }
 
-    hasNextPage = Boolean(pageInfo?.hasNextPage);
-    after = pageInfo?.endCursor ?? null;
+      const edges = json.data?.files?.edges ?? [];
+      const pageFiles: ShopifyFile[] = [];
+      for (const edge of edges) {
+        if (edge?.node) {
+          pageFiles.push(normalizeShopifyFile(edge.node));
+        }
+      }
 
-    if (!hasNextPage) {
-      break;
-    }
+      return {
+        items: pageFiles,
+        pageInfo: json.data?.files?.pageInfo,
+      };
+    },
+  });
+
+  if (result.error) {
+    const formattedError =
+      result.errorCode === "THROTTLED" ||
+      result.errorCode === "HTTP_429" ||
+      result.errorCode === "SHOP_COOLDOWN"
+        ? `Shopify API rate limit reached while loading files${
+            result.pagesFetched > 0 ? " (showing partially loaded files)" : ""
+          }. Waiting ${Math.max(1, Math.ceil((result.retryAfterMs || 5000) / 1000))}s before retrying.`
+        : result.error;
+    return {
+      files: result.items,
+      filesError: formattedError,
+      filesTruncated: result.hasMore,
+    };
   }
 
   return {
-    files: allFiles,
+    files: result.items,
     filesError: null,
+    filesTruncated: result.hasMore,
   };
+}
+
+async function populateMissingFileSizesBounded(
+  files: ShopifyFile[],
+  optimizationsMap: Record<string, OptimizedFileInfo>
+): Promise<void> {
+  const needsHeadProbe: ShopifyFile[] = [];
+
+  for (const file of files) {
+    const opt = optimizationsMap[file.id];
+    if (opt && opt.originalSize) {
+      file.fileSize = opt.originalSize;
+      continue;
+    }
+    if (
+      file.fileSize === null &&
+      file.url &&
+      validateSafeDownloadUrl(file.url).valid &&
+      needsHeadProbe.length < MAX_SSR_HEAD_PROBES
+    ) {
+      needsHeadProbe.push(file);
+    }
+  }
+
+  for (let i = 0; i < needsHeadProbe.length; i += SSR_HEAD_CONCURRENCY) {
+    const batch = needsHeadProbe.slice(i, i + SSR_HEAD_CONCURRENCY);
+    await Promise.allSettled(
+      batch.map(async (file) => {
+        try {
+          const headRes = await fetch(file.url!, {
+            method: "HEAD",
+            signal: AbortSignal.timeout(2500),
+          });
+          const len = headRes.headers.get("content-length");
+          if (len) {
+            const bytes = parseInt(len, 10);
+            if (!isNaN(bytes) && bytes > 0) {
+              file.fileSize = bytes;
+            }
+          }
+        } catch {
+          // ignore network timeout
+        }
+      })
+    );
+  }
 }
 
 export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderData> => {
@@ -377,57 +468,117 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
   let filesError: string | null = null;
   let products: ShopifyProductNode[] = [];
   let files: ShopifyFile[] = [];
+  let productsTruncated = false;
+  let filesTruncated = false;
 
   try {
-    const productResponse = await admin.graphql(`
-      query {
-        shop {
-          name
-          myshopifyDomain
-        }
-        products(first: 50) {
-          nodes {
-            id
-            title
-            handle
-            status
-            vendor
-            productType
-            images(first: 50) {
-              nodes {
-                id
-                url
-                altText
-                width
-                height
-              }
-            }
+    let shopLoaded = false;
+    const productsResult = await paginateShopifyConnection<ShopifyProductNode>({
+      maxPages: MAX_SSR_PRODUCT_PAGES,
+      maxItems: MAX_SSR_PRODUCTS,
+      interPageDelayMs: 50,
+      signal: request.signal,
+      fetchPage: async (after) => {
+        const responseJson = await executeShopifyGraphQLWithRetry<GraphqlProductsResponse>(
+          () =>
+            admin.graphql(
+              `#graphql
+                query GetDashboardProducts($first: Int!, $after: String) {
+                  shop {
+                    name
+                    myshopifyDomain
+                  }
+                  products(first: $first, after: $after) {
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
+                    nodes {
+                      id
+                      title
+                      handle
+                      status
+                      vendor
+                      productType
+                      images(first: 50) {
+                        nodes {
+                          id
+                          url
+                          altText
+                          width
+                          height
+                        }
+                      }
+                    }
+                  }
+                }
+              `,
+              { variables: { first: 50, after } }
+            ),
+          {
+            operation: "GetDashboardProducts",
+            shopDomain: session.shop,
+            maxInlineRetries: 2,
+            inlineWaitCapMs: 2500,
+            signal: request.signal,
           }
+        );
+
+        if (responseJson.errors && responseJson.errors.length > 0) {
+          throw new Error(`Shopify GraphQL error: ${getGraphqlErrorMessage(responseJson)}`);
         }
+
+        if (responseJson.data?.shop) {
+          shopLoaded = true;
+        }
+
+        return {
+          items: responseJson.data?.products?.nodes ?? [],
+          pageInfo: responseJson.data?.products?.pageInfo,
+        };
+      },
+    });
+
+    products = productsResult.items;
+    productsTruncated = productsResult.hasMore;
+
+    if (productsResult.error) {
+      if (
+        productsResult.errorCode === "THROTTLED" ||
+        productsResult.errorCode === "HTTP_429" ||
+        productsResult.errorCode === "SHOP_COOLDOWN"
+      ) {
+        productError = `Shopify API rate limit reached while loading products. Waiting ${Math.max(
+          1,
+          Math.ceil((productsResult.retryAfterMs || 5000) / 1000)
+        )}s before retrying.`;
+      } else {
+        productError = sanitizeErrorMessage(
+          productsResult.error,
+          "Unable to load Shopify product data."
+        );
       }
-    `);
-
-    const responseJson = (await productResponse.json()) as GraphqlProductsResponse;
-
-    if (responseJson.errors) {
-      productError = `Shopify GraphQL error: ${getGraphqlErrorMessage(responseJson)}`;
-    } else {
-      const shop = responseJson.data?.shop;
-      products = responseJson.data?.products?.nodes ?? [];
-
-      if (!shop) {
-        productError = "Unable to load Shopify store information.";
-      }
+    } else if (!shopLoaded && productsResult.pagesFetched === 0) {
+      productError = "Unable to load Shopify store information.";
     }
   } catch (error) {
-    productError = sanitizeErrorMessage(error, "Unable to load Shopify product data.");
+    if (error instanceof ShopifyThrottledError) {
+      const retrySec = Math.max(1, Math.ceil((error.retryAfterMs || 5000) / 1000));
+      productError = `Shopify API rate limit reached. Waiting ${retrySec}s before retrying.`;
+    } else {
+      productError = sanitizeErrorMessage(error, "Unable to load Shopify product data.");
+    }
   }
 
   try {
-    const filesResult = await fetchAllShopifyFiles(admin);
+    const filesResult = await fetchAllShopifyFiles(admin, session.shop, request.signal);
     files = filesResult.files;
+    filesTruncated = filesResult.filesTruncated;
     filesError = filesResult.filesError
-      ? sanitizeErrorMessage(filesResult.filesError, "Unable to load Shopify files.")
+      ? sanitizeErrorMessage(
+          getFilesAccessErrorMessage(filesResult.filesError),
+          "Unable to load Shopify files."
+        )
       : null;
   } catch (error) {
     const fallbackMessage = error instanceof Error ? error.message : "Unable to load Shopify files.";
@@ -441,16 +592,30 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
   let historyRecords: HistoryRecord[] = [];
 
   try {
-    const optimizations = await prisma.imageOptimization.findMany({
-      where: {
-        shop: session.shop,
-      },
-      orderBy: {
-        updatedAt: "desc",
-      },
-    });
+    const [completedAggregates, optimizations] = await Promise.all([
+      prisma.imageOptimization.aggregate({
+        where: {
+          shop: session.shop,
+          status: "COMPLETED",
+        },
+        _count: { id: true },
+        _sum: { savedBytes: true },
+      }),
+      prisma.imageOptimization.findMany({
+        where: {
+          shop: session.shop,
+        },
+        orderBy: {
+          updatedAt: "desc",
+        },
+        take: 500,
+      }),
+    ]);
 
-    historyRecords = optimizations.map((opt) => ({
+    optimizedImages = completedAggregates._count?.id ?? 0;
+    totalSavedBytes = completedAggregates._sum?.savedBytes ?? 0;
+
+    historyRecords = optimizations.slice(0, 250).map((opt) => ({
       id: opt.id,
       fileId: opt.fileId,
       originalFileName: opt.originalFileName,
@@ -474,12 +639,6 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
     }));
 
     for (const opt of optimizations) {
-      if (opt.status === "COMPLETED") {
-        optimizedImages += 1;
-        if (opt.savedBytes > 0) {
-          totalSavedBytes += opt.savedBytes;
-        }
-      }
       optimizationsMap[opt.fileId] = {
         savedBytes: opt.savedBytes,
         savedPercentage: opt.savedPercentage,
@@ -494,33 +653,8 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
     console.error("Prisma error loading optimizations:", dbErr);
   }
 
-  // Ensure every file has real size populated via optimizations or parallel HEAD request
-  await Promise.allSettled(
-    files.map(async (file) => {
-      const opt = optimizationsMap[file.id];
-      if (opt && opt.originalSize) {
-        file.fileSize = opt.originalSize;
-        return;
-      }
-      if (file.fileSize === null && file.url) {
-        try {
-          const headRes = await fetch(file.url, {
-            method: "HEAD",
-            signal: AbortSignal.timeout(2500),
-          });
-          const len = headRes.headers.get("content-length");
-          if (len) {
-            const bytes = parseInt(len, 10);
-            if (!isNaN(bytes) && bytes > 0) {
-              file.fileSize = bytes;
-            }
-          }
-        } catch {
-          // ignore network timeout
-        }
-      }
-    })
-  );
+  // Populate known sizes first and cap external CDN HEAD checks to avoid SSR connection storms
+  await populateMissingFileSizesBounded(files, optimizationsMap);
 
   const spaceSavedText = formatBytes(totalSavedBytes);
 
@@ -531,96 +665,8 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
   const reauthUrl =
     scopeCheck.reauthUrl || `https://${session.shop}/admin/oauth/install?client_id=${apiKey}`;
 
-  // Load persisted store settings
+  // Load persisted store settings (GET /app SSR loader stays strictly read-only; no auto-queue DB writes)
   const settings = await getStoreSettings(session.shop);
-
-  // If Automatic Optimization is enabled, auto-queue any unoptimized images in files
-  if (settings.autoOptimize && hasWriteFiles) {
-    const unoptimizedFiles = files.filter(
-      (f) => f.type === "IMAGE" && f.url && (!optimizationsMap[f.id] || optimizationsMap[f.id].status !== "COMPLETED")
-    );
-
-    if (unoptimizedFiles.length > 0) {
-      try {
-        const shopRecord = await prisma.shop.upsert({
-          where: { shopifyDomain: session.shop },
-          create: { shopifyDomain: session.shop, installed: true },
-          update: { installed: true },
-        });
-
-        const storeFilesProduct = await prisma.product.upsert({
-          where: {
-            shopId_shopifyProductId: {
-              shopId: shopRecord.id,
-              shopifyProductId: "gid://shopify/StoreFiles",
-            },
-          },
-          create: {
-            shopId: shopRecord.id,
-            shopifyProductId: "gid://shopify/StoreFiles",
-            title: "Store Content Files",
-            status: "active",
-          },
-          update: {},
-        });
-
-        let queuedCount = 0;
-        for (const file of unoptimizedFiles) {
-          const imgRecord = await prisma.image.upsert({
-            where: {
-              shopId_shopifyImageId: {
-                shopId: shopRecord.id,
-                shopifyImageId: file.id,
-              },
-            },
-            create: {
-              shopId: shopRecord.id,
-              productId: storeFilesProduct.id,
-              shopifyImageId: file.id,
-              shopifyMediaId: file.id,
-              originalUrl: file.url!,
-              originalWidth: file.width || null,
-              originalHeight: file.height || null,
-              status: "PENDING",
-            },
-            update: {
-              originalUrl: file.url!,
-              shopifyMediaId: file.id,
-            },
-          });
-
-          const activeJob = await prisma.optimizationJob.findFirst({
-            where: {
-              shopId: shopRecord.id,
-              imageId: imgRecord.id,
-              status: { in: ["PENDING", "PROCESSING"] },
-            },
-          });
-
-          if (!activeJob) {
-            await prisma.optimizationJob.create({
-              data: {
-                shopId: shopRecord.id,
-                productId: storeFilesProduct.id,
-                imageId: imgRecord.id,
-                status: "PENDING",
-                targetFormat: settings.outputFormat === "avif" ? "avif" : "webp",
-                quality: settings.quality || 80,
-              },
-            });
-            queuedCount++;
-          }
-        }
-
-        if (queuedCount > 0) {
-          console.log(`[Loader Auto-Queue] Queued ${queuedCount} unoptimized files for background optimization`);
-          triggerOptimizationQueue(session.shop);
-        }
-      } catch (autoQueueErr) {
-        console.warn("[Loader Auto-Queue] Error auto-queuing files:", autoQueueErr);
-      }
-    }
-  }
 
   // Load real-time optimization queue statistics
   const queueStats = await getQueueStats(session.shop);
@@ -633,18 +679,86 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
     console.warn("[Loader] Failed to fetch initial analytics:", analyticsErr);
   }
 
-  // If returning from Shopify billing confirmation, sync subscription immediately
+  // Ensure authenticated shop record is marked installed and inspect current subscription state
+  let existingSub: { plan: string; status: string; currentPeriodEnd: Date | null } | null = null;
+  try {
+    const shopWithSub = await prisma.shop.upsert({
+      where: { shopifyDomain: session.shop },
+      create: { shopifyDomain: session.shop, installed: true },
+      update: { installed: true, uninstalledAt: null },
+      include: { subscription: true },
+    });
+    existingSub = shopWithSub.subscription;
+  } catch (shopSyncErr) {
+    console.warn("[Loader] Could not read/upsert Shop subscription:", shopSyncErr);
+  }
+
+  // Reconcile subscription state when returning from Shopify billing confirmation or if local status needs sync
   const requestUrl = new URL(request.url);
-  if (requestUrl.searchParams.get("billing") === "confirmed") {
+  const isBillingReturn =
+    requestUrl.searchParams.get("billing") === "confirmed" ||
+    requestUrl.searchParams.has("charge_id");
+  let billingNotice: LoaderData["billingNotice"] = null;
+
+  if (isBillingReturn || needsSubscriptionResync(existingSub)) {
     try {
-      await syncSubscription(admin, session.shop);
+      const syncResult = await syncSubscription(admin, session.shop);
+      if (isBillingReturn) {
+        if (!syncResult.synced) {
+          billingNotice = {
+            type: "warning",
+            text: "Returned from Shopify billing. Could not confirm subscription status right now — please click Re-sync Status.",
+          };
+        } else if (syncResult.plan !== "FREE" && syncResult.status === "ACTIVE") {
+          billingNotice = {
+            type: "success",
+            text: `${getPlanConfig(syncResult.plan).name} plan confirmed and active (${getPlanConfig(syncResult.plan).monthlyImageLimit.toLocaleString()} images/month).`,
+          };
+        } else {
+          billingNotice = {
+            type: "warning",
+            text: "No active paid subscription was confirmed by Shopify. Your store remains on the Free plan.",
+          };
+        }
+      }
     } catch (syncErr) {
       console.warn("[Loader] Subscription confirmation sync warning:", syncErr);
+      if (isBillingReturn) {
+        billingNotice = {
+          type: "warning",
+          text: "Returned from Shopify billing. Please click Re-sync Status to verify your active plan.",
+        };
+      }
     }
   }
 
-  // Load monthly usage information
-  const usage = await getMonthlyUsage(session.shop);
+  // Load monthly usage information safely for dashboard SSR
+  let usage: MonthlyUsageInfo;
+  try {
+    usage = await getMonthlyUsage(session.shop);
+  } catch (usageErr) {
+    console.warn("[Loader] Monthly usage unavailable during SSR:", usageErr);
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+    usage = {
+      used: 0,
+      limit: 100,
+      remaining: 0,
+      percentage: 0,
+      plan: "FREE",
+      status: "UNKNOWN",
+      isActivePaidPlan: false,
+      isPendingConfirmation: false,
+      isApproachingLimit: false,
+      isNearLimit: false,
+      isLimitReached: false,
+      periodStart: start,
+      periodEnd: end,
+      formattedPeriodStart: start.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }),
+      formattedPeriodEnd: end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }),
+    };
+  }
 
   const shopName = session.shop;
   const shopDomain = session.shop;
@@ -659,6 +773,8 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
     connected: true,
     error,
     filesError,
+    filesTruncated,
+    productsTruncated,
     hasWriteFiles,
     hasReadFiles,
     reauthUrl,
@@ -676,6 +792,8 @@ export const loader = async ({ request }: LoaderFunctionArgs): Promise<LoaderDat
     queueStats,
     analytics,
     usage,
+    billingNotice,
+    initialTab: isBillingReturn ? "BILLING" : "DASHBOARD",
   };
 };
 
@@ -693,6 +811,7 @@ export default function Index() {
     quality: 80,
     autoOptimize: false,
     preserveDimensions: true,
+    maxWidth: null,
     skipLargerFiles: true,
   };
   const queueStats: QueueStatistics = loaderData.queueStats || {
@@ -705,7 +824,10 @@ export default function Index() {
   };
 
   type TabType = "DASHBOARD" | "FILES" | "HISTORY" | "ANALYTICS" | "SETTINGS" | "BILLING";
-  const [activeTab, setActiveTab] = useState<TabType>("DASHBOARD");
+  const [activeTab, setActiveTab] = useState<TabType>(
+    loaderData.initialTab === "BILLING" ? "BILLING" : "DASHBOARD"
+  );
+  const [billingBanner, setBillingBanner] = useState(loaderData.billingNotice ?? null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
@@ -717,7 +839,17 @@ export default function Index() {
   const [settings, setSettings] = useState<OptimizationSettings>(initialSettings);
   const [queueStatsState, setQueueStatsState] = useState<QueueStatistics>(queueStats);
   const [syncing, setSyncing] = useState(false);
-  const [syncMessage, setSyncMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [focusFileId, setFocusFileId] = useState<string | null>(null);
+  const [syncMessage, setSyncMessage] = useState<{
+    text: string;
+    type: "success" | "warning" | "error";
+    resumeCursors?: {
+      productCursor: string | null;
+      filesCursor: string | null;
+      hasMoreProducts?: boolean;
+      hasMoreFiles?: boolean;
+    };
+  } | null>(null);
 
   const revalidator = useRevalidator();
 
@@ -789,17 +921,35 @@ export default function Index() {
     return () => window.removeEventListener("focus", handleFocus);
   }, [revalidator]);
 
-  // Calculate live statistics dynamically
+  // Calculate live statistics accurately, preserving DB aggregates beyond the SSR 500-item map
   const optimizationsMapSafe = optimizationsMap || {};
   const filesSafe = files || [];
 
-  const optimizedCount = Object.values(optimizationsMapSafe).filter(
+  const initialMapCompleted = Object.values(initialOptimizationsMap).filter(
     (opt) => opt?.status === "COMPLETED"
   ).length;
+  const initialMapSavedBytes = Object.values(initialOptimizationsMap).reduce(
+    (sum, opt) => (opt?.status === "COMPLETED" && opt.savedBytes > 0 ? sum + opt.savedBytes : sum),
+    0
+  );
+  const extraDbCompleted = Math.max(
+    0,
+    (loaderData.optimizedImages ?? initialMapCompleted) - initialMapCompleted
+  );
+  const extraDbSavedBytes = Math.max(
+    0,
+    (loaderData.spaceSavedBytes ?? initialMapSavedBytes) - initialMapSavedBytes
+  );
 
-  const liveSavedBytes = Object.values(optimizationsMapSafe).reduce((sum, opt) => {
-    return opt?.status === "COMPLETED" && opt.savedBytes > 0 ? sum + opt.savedBytes : sum;
-  }, 0);
+  const optimizedCount =
+    extraDbCompleted +
+    Object.values(optimizationsMapSafe).filter((opt) => opt?.status === "COMPLETED").length;
+
+  const liveSavedBytes =
+    extraDbSavedBytes +
+    Object.values(optimizationsMapSafe).reduce((sum, opt) => {
+      return opt?.status === "COMPLETED" && opt.savedBytes > 0 ? sum + opt.savedBytes : sum;
+    }, 0);
 
   const liveSpaceSavedText = formatBytes(liveSavedBytes);
 
@@ -887,28 +1037,53 @@ export default function Index() {
     );
   };
 
-  const handleRetryHistoryItem = () => {
+  const handleRetryHistoryItem = (record?: HistoryRecord) => {
+    if (record?.fileId) {
+      setFocusFileId(record.fileId);
+    }
     setActiveTab("FILES");
   };
 
-  const handleSyncProducts = async () => {
+  const handleSyncProducts = async (resume?: {
+    productCursor?: string | null;
+    filesCursor?: string | null;
+  }) => {
     setSyncing(true);
     setSyncMessage(null);
     try {
       const res = await fetch("/api/sync-products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ forceQueue: true }),
+        body: JSON.stringify({
+          forceQueue: true,
+          ...(resume?.productCursor ? { productCursor: resume.productCursor } : {}),
+          ...(resume?.filesCursor ? { filesCursor: resume.filesCursor } : {}),
+        }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.status === 429 || data.code === "SHOPIFY_THROTTLED") {
+        const waitSec = data.retryAfterSeconds || 5;
         setSyncMessage({
-          type: "success",
+          type: "warning",
+          text:
+            data.error ||
+            `Waiting for Shopify API rate limit (${waitSec}s)... Please click Sync again shortly.`,
+        });
+      } else if (data.success) {
+        const isPartial =
+          data.status === "partial" ||
+          data.partialFailure ||
+          data.truncated ||
+          Boolean(data.resumeCursors?.hasMoreProducts || data.resumeCursors?.hasMoreFiles);
+        setSyncMessage({
+          type: isPartial ? "warning" : "success",
           text: data.message || `Synced ${data.productsSynced} products. ${data.jobsQueued} jobs queued.`,
+          resumeCursors: isPartial ? data.resumeCursors : undefined,
         });
         if (data.queueStats) {
           setQueueStatsState(data.queueStats);
         }
+        revalidator.revalidate();
       } else {
         setSyncMessage({
           type: "error",
@@ -979,12 +1154,15 @@ export default function Index() {
           activeTabTitle={tabTitles[activeTab]}
           shopDomain={shopDomain}
           autoOptimize={settings.autoOptimize}
-          onSync={handleSyncProducts}
+          onSync={() => void handleSyncProducts()}
           syncing={syncing}
           onToggleMobileMenu={() => setIsMobileSidebarOpen((prev) => !prev)}
           onOpenHelp={() => setIsHelpModalOpen(true)}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebarCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
+          queueStats={queueStatsState}
+          usagePercentage={loaderData.usage?.percentage ?? 0}
+          onNavigateTab={setActiveTab}
         />
 
         {/* Scrollable Main Content Container */}
@@ -998,7 +1176,7 @@ export default function Index() {
             flexDirection: "column",
           }}
         >
-          <main style={{ flex: 1, maxWidth: "1320px", width: "100%", margin: "0 auto", padding: "20px 20px 48px", boxSizing: "border-box" }}>
+          <main className="app-container" style={{ flex: 1, boxSizing: "border-box" }}>
             {/* Error Banner */}
             {error && (
               <div
@@ -1013,12 +1191,24 @@ export default function Index() {
                   fontSize: "13px",
                   fontWeight: 600,
                   display: "flex",
+                  justifyContent: "space-between",
                   alignItems: "center",
-                  gap: "10px",
+                  flexWrap: "wrap",
+                  gap: "12px",
                 }}
               >
-                <AlertCircle size={18} color="#dc2626" />
-                <span>{error}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                  <AlertCircle size={18} color="#dc2626" style={{ flexShrink: 0 }} />
+                  <span>{error}</span>
+                </div>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => revalidator.revalidate()}
+                  loading={revalidator.state === "loading"}
+                >
+                  Retry
+                </Button>
               </div>
             )}
 
@@ -1048,8 +1238,10 @@ export default function Index() {
                     The app requires the <code>write_files</code> permission to replace and optimize store images.
                   </div>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Zap size={14} />}
                   onClick={() => {
                     const target = loaderData.reauthUrl || `https://${shopDomain}/admin/oauth/install`;
                     try {
@@ -1062,134 +1254,190 @@ export default function Index() {
                       window.open(target, "_top");
                     }
                   }}
-                  style={{
-                    background: "#4f46e5",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "8px",
-                    padding: "9px 16px",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    boxShadow: "0 2px 4px rgba(79, 70, 229, 0.25)",
-                  }}
                 >
-                  <Zap size={14} />
-                  <span>Grant write_files Scope</span>
-                </button>
+                  Grant write_files Scope
+                </Button>
+              </div>
+            )}
+
+            {/* Shopify Billing Confirmation Banner */}
+            {billingBanner && (
+              <div
+                role="status"
+                style={{
+                  marginBottom: "18px",
+                  padding: "12px 18px",
+                  borderRadius: "12px",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  background:
+                    billingBanner.type === "success"
+                      ? "#f0fdf4"
+                      : billingBanner.type === "warning"
+                        ? "#fffbeb"
+                        : "#fef2f2",
+                  border:
+                    billingBanner.type === "success"
+                      ? "1px solid #bbf7d0"
+                      : billingBanner.type === "warning"
+                        ? "1px solid #fde68a"
+                        : "1px solid #fecaca",
+                  color:
+                    billingBanner.type === "success"
+                      ? "#15803d"
+                      : billingBanner.type === "warning"
+                        ? "#92400e"
+                        : "#991b1b",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                }}
+              >
+                <span>{billingBanner.text}</span>
+                <Button variant="ghost" size="sm" onClick={() => setBillingBanner(null)}>
+                  Dismiss
+                </Button>
               </div>
             )}
 
             {/* Sync Status Toast */}
             {syncMessage && (
               <div
+                role="status"
+                aria-live="polite"
                 style={{
                   marginBottom: "18px",
                   padding: "12px 18px",
                   borderRadius: "12px",
                   fontSize: "13px",
                   fontWeight: 600,
-                  background: syncMessage.type === "success" ? "#f0fdf4" : "#fef2f2",
-                  border: syncMessage.type === "success" ? "1px solid #bbf7d0" : "1px solid #fecaca",
-                  color: syncMessage.type === "success" ? "#15803d" : "#991b1b",
+                  background:
+                    syncMessage.type === "success"
+                      ? "#f0fdf4"
+                      : syncMessage.type === "warning"
+                        ? "#fffbeb"
+                        : "#fef2f2",
+                  border:
+                    syncMessage.type === "success"
+                      ? "1px solid #bbf7d0"
+                      : syncMessage.type === "warning"
+                        ? "1px solid #fde68a"
+                        : "1px solid #fecaca",
+                  color:
+                    syncMessage.type === "success"
+                      ? "#15803d"
+                      : syncMessage.type === "warning"
+                        ? "#92400e"
+                        : "#991b1b",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  gap: "12px",
+                  flexWrap: "wrap",
                   boxShadow: "0 1px 3px rgba(0,0,0,0.02)",
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  {syncMessage.type === "success" ? <CheckCircle2 size={16} color="#16a34a" /> : <AlertCircle size={16} color="#dc2626" />}
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1 }}>
+                  {syncMessage.type === "success" ? (
+                    <CheckCircle2 size={16} color="#16a34a" />
+                  ) : syncMessage.type === "warning" ? (
+                    <Clock size={16} color="#d97706" />
+                  ) : (
+                    <AlertCircle size={16} color="#dc2626" />
+                  )}
                   <span>{syncMessage.text}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSyncMessage(null)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" }}
-                >
-                  ✕
-                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  {(syncMessage.resumeCursors?.hasMoreProducts || syncMessage.resumeCursors?.hasMoreFiles) && (
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={() =>
+                        void handleSyncProducts({
+                          productCursor: syncMessage.resumeCursors?.productCursor,
+                          filesCursor: syncMessage.resumeCursors?.filesCursor,
+                        })
+                      }
+                      style={{
+                        background: "#d97706",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: "8px",
+                        padding: "6px 12px",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        cursor: syncing ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      {syncing ? "Syncing..." : "Continue Sync"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Dismiss sync notice"
+                    onClick={() => setSyncMessage(null)}
+                    style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" }}
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
             )}
 
             {/* TAB VIEW: DASHBOARD */}
             {activeTab === "DASHBOARD" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
                 {/* Dashboard Hero Banner */}
                 <div
                   style={{
                     background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
-                    borderRadius: "20px",
-                    padding: "30px 34px",
+                    borderRadius: "18px",
+                    padding: "24px 28px",
                     color: "#ffffff",
-                    boxShadow: "0 4px 20px rgba(15, 23, 42, 0.12)",
+                    boxShadow: "0 4px 18px rgba(15, 23, 42, 0.1)",
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
                     flexWrap: "wrap",
-                    gap: "20px",
+                    gap: "18px",
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: "12px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#a5b4fc", marginBottom: "6px" }}>
+                    <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#a5b4fc", marginBottom: "4px" }}>
                       Performance Overview
                     </div>
-                    <h2 style={{ margin: 0, fontSize: "26px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-                      {getGreeting()} 👋
+                    <h2 style={{ margin: 0, fontSize: "22px", fontWeight: 800, letterSpacing: "-0.025em" }}>
+                      {getGreeting()} — Store Image Health
                     </h2>
-                    <p style={{ margin: "8px 0 0 0", fontSize: "14px", color: "#94a3b8", maxWidth: "560px", lineHeight: 1.5 }}>
-                      Optimize store images and reduce page weight to accelerate storefront loading speeds and boost conversion rates.
+                    <p style={{ margin: "6px 0 0 0", fontSize: "13px", color: "#cbd5e1", maxWidth: "560px", lineHeight: 1.5 }}>
+                      Compress store images safely to WebP or AVIF, monitor SEO alt text coverage, and track real bandwidth savings.
                     </p>
                   </div>
 
                   <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="md"
+                      icon={<Sparkles size={15} />}
                       onClick={() => setActiveTab("FILES")}
-                      style={{
-                        background: "#4f46e5",
-                        color: "#ffffff",
-                        border: "none",
-                        borderRadius: "10px",
-                        padding: "11px 20px",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        boxShadow: "0 2px 8px rgba(79, 70, 229, 0.35)",
-                        transition: "all 0.15s ease",
-                      }}
                     >
-                      <Sparkles size={15} />
-                      <span>Optimize Images</span>
-                    </button>
+                      Optimize Images
+                    </Button>
 
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      icon={<ChartNoAxesCombined size={15} />}
                       onClick={() => setActiveTab("ANALYTICS")}
                       style={{
                         background: "rgba(255, 255, 255, 0.1)",
                         color: "#ffffff",
-                        border: "1px solid rgba(255, 255, 255, 0.2)",
-                        borderRadius: "10px",
-                        padding: "11px 20px",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        transition: "all 0.15s ease",
+                        border: "1px solid rgba(255, 255, 255, 0.22)",
                       }}
                     >
-                      <ChartNoAxesCombined size={15} />
-                      <span>View Analytics</span>
-                    </button>
+                      View Analytics
+                    </Button>
                   </div>
                 </div>
 
@@ -1197,7 +1445,7 @@ export default function Index() {
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))",
                     gap: "12px",
                   }}
                 >
@@ -1210,46 +1458,26 @@ export default function Index() {
                   ].map((act) => {
                     const IconComp = act.icon;
                     return (
-                      <div
+                      <button
                         key={act.title}
-                        role="button"
-                        tabIndex={0}
+                        type="button"
+                        className="s-card-interactive"
                         onClick={() => setActiveTab(act.tab)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setActiveTab(act.tab);
-                          }
-                        }}
                         style={{
-                          background: "#ffffff",
-                          border: "1px solid #e2e8f0",
-                          borderRadius: "14px",
-                          padding: "14px 16px",
-                          cursor: "pointer",
+                          padding: "13px 15px",
                           display: "flex",
                           alignItems: "center",
                           gap: "12px",
-                          boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
-                          transition: "all 0.15s ease",
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.borderColor = "#4f46e5";
-                          e.currentTarget.style.transform = "translateY(-1px)";
-                          e.currentTarget.style.boxShadow = "0 4px 12px rgba(79, 70, 229, 0.08)";
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.borderColor = "#e2e8f0";
-                          e.currentTarget.style.transform = "none";
-                          e.currentTarget.style.boxShadow = "0 1px 2px rgba(0,0,0,0.02)";
+                          textAlign: "left",
                         }}
                       >
                         <div
+                          aria-hidden="true"
                           style={{
-                            width: "38px",
-                            height: "38px",
+                            width: "36px",
+                            height: "36px",
                             borderRadius: "10px",
-                            background: "#f1f5f9",
+                            background: "#eef2ff",
                             color: "#4f46e5",
                             display: "flex",
                             alignItems: "center",
@@ -1257,13 +1485,13 @@ export default function Index() {
                             flexShrink: 0,
                           }}
                         >
-                          <IconComp size={18} />
+                          <IconComp size={17} />
                         </div>
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>{act.title}</div>
                           <div style={{ fontSize: "11px", color: "#64748b" }}>{act.desc}</div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -1276,14 +1504,16 @@ export default function Index() {
                     icon={<Images size={18} />}
                     subtext={`Across ${totalProducts} products & store files`}
                     tone="neutral"
+                    loading={revalidator.state === "loading"}
                   />
 
                   <MetricCard
                     label="Optimized Images"
                     value={optimizedCount}
                     icon={<ShieldCheck size={18} />}
-                    subtext={`${totalImages > 0 ? Math.round((optimizedCount / totalImages) * 100) : 0}% store catalog compressed`}
+                    subtext={`${totalImages > 0 ? Math.min(100, Math.round((optimizedCount / totalImages) * 100)) : 0}% store catalog compressed`}
                     tone="success"
+                    loading={revalidator.state === "loading"}
                   />
 
                   <MetricCard
@@ -1424,8 +1654,14 @@ export default function Index() {
                     prev.map((f) => (f.id === fileId ? { ...f, alt: newAlt } : f))
                   );
                 }}
+                onSync={() => void handleSyncProducts()}
+                syncing={syncing}
+                focusFileId={focusFileId}
+                onClearFocusFileId={() => setFocusFileId(null)}
                 format={settings.outputFormat}
                 quality={settings.quality}
+                preserveDimensions={settings.preserveDimensions}
+                maxWidth={settings.maxWidth ?? undefined}
               />
             )}
 
@@ -1460,6 +1696,8 @@ export default function Index() {
               <OptimizationSettingsCard
                 settings={settings}
                 onChange={setSettings}
+                plan={loaderData.usage?.plan}
+                onNavigateBilling={() => setActiveTab("BILLING")}
               />
             )}
           </main>

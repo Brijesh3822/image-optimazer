@@ -6,7 +6,9 @@ export type StatusBadgeType =
   | "OPTIMIZED"
   | "PROCESSING"
   | "PENDING"
+  | "UNOPTIMIZED"
   | "FAILED"
+  | "SKIPPED"
   | "CANCELLED"
   | "WARNING";
 
@@ -29,7 +31,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   let border = "#e2e8f0";
   let text = "#475569";
   let icon = <Clock size={size === "sm" ? 12 : 14} />;
-  let defaultLabel = "Pending";
+  let defaultLabel = "Not Optimized";
 
   switch (norm) {
     case "COMPLETED":
@@ -42,10 +44,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       break;
 
     case "PROCESSING":
-      bg = "#eff6ff";
-      border = "#bfdbfe";
-      text = "#1d4ed8";
-      icon = <Loader2 size={size === "sm" ? 12 : 14} color="#2563eb" className="animate-spin" />;
+      bg = "#eef2ff";
+      border = "#c7d2fe";
+      text = "#4338ca";
+      icon = <Loader2 size={size === "sm" ? 12 : 14} color="#4f46e5" className="animate-spin" />;
       defaultLabel = "Processing";
       break;
 
@@ -57,12 +59,29 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       defaultLabel = "Pending";
       break;
 
+    case "UNOPTIMIZED":
+      bg = "#f8fafc";
+      border = "#cbd5e1";
+      text = "#475569";
+      icon = <Clock size={size === "sm" ? 12 : 14} color="#64748b" />;
+      defaultLabel = "Not Optimized";
+      break;
+
     case "FAILED":
       bg = "#fef2f2";
       border = "#fecaca";
       text = "#991b1b";
       icon = <AlertCircle size={size === "sm" ? 12 : 14} color="#dc2626" />;
       defaultLabel = "Failed";
+      break;
+
+    case "SKIPPED":
+    case "RESTORED":
+      bg = "#fffbeb";
+      border = "#fde68a";
+      text = "#92400e";
+      icon = <AlertCircle size={size === "sm" ? 12 : 14} color="#d97706" />;
+      defaultLabel = norm === "RESTORED" ? "Skipped (Original Kept)" : "Skipped";
       break;
 
     case "CANCELLED":
@@ -86,7 +105,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       border = "#e2e8f0";
       text = "#64748b";
       icon = <Clock size={size === "sm" ? 12 : 14} color="#64748b" />;
-      defaultLabel = status;
+      defaultLabel = status || "Not Optimized";
       break;
   }
 
@@ -111,7 +130,9 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         lineHeight: 1.3,
       }}
     >
-      <span style={{ display: "inline-flex", alignItems: "center" }}>{icon}</span>
+      <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center" }}>
+        {icon}
+      </span>
       <span>{label || defaultLabel}</span>
     </span>
   );

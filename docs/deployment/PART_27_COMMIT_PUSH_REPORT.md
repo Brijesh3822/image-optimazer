@@ -75,3 +75,4 @@ git ls-tree --name-only origin/develop
 Confirm after pushing:
 1. `git ls-remote origin refs/heads/develop` matches local `git rev-parse HEAD`.
 2. `render.yaml` and `shopify.app.staging.toml` appear in `git ls-tree --name-only origin/develop` (Wait until `git fetch origin` runs if inspecting local `origin/develop` ref, or check directly on GitHub `Brijesh3822/image-optimazer` branch `develop`).
+

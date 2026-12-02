@@ -216,6 +216,13 @@ exports.Prisma.OptimizationJobScalarFieldEnum = {
   compressionPercent: 'compressionPercent',
   errorMessage: 'errorMessage',
   retryCount: 'retryCount',
+  workerId: 'workerId',
+  leaseToken: 'leaseToken',
+  leaseExpiresAt: 'leaseExpiresAt',
+  heartbeatAt: 'heartbeatAt',
+  nextRunAt: 'nextRunAt',
+  maxRetries: 'maxRetries',
+  lastErrorAt: 'lastErrorAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 };
@@ -292,13 +299,35 @@ exports.Prisma.SubscriptionScalarFieldEnum = {
   currentPeriodEnd: 'currentPeriodEnd',
   activatedAt: 'activatedAt',
   cancelledAt: 'cancelledAt',
+  pendingPlan: 'pendingPlan',
+  pendingShopifySubscriptionId: 'pendingShopifySubscriptionId',
+  shopifyEventUpdatedAt: 'shopifyEventUpdatedAt',
+  lastSyncedAt: 'lastSyncedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
+};
+
+exports.Prisma.BillingEventScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  webhookDeliveryId: 'webhookDeliveryId',
+  topic: 'topic',
+  shopifySubscriptionId: 'shopifySubscriptionId',
+  plan: 'plan',
+  status: 'status',
+  eventOccurredAt: 'eventOccurredAt',
+  payloadSummary: 'payloadSummary',
+  createdAt: 'createdAt'
 };
 
 exports.Prisma.SortOrder = {
   asc: 'asc',
   desc: 'desc'
+};
+
+exports.Prisma.NullableJsonNullValueInput = {
+  DbNull: Prisma.DbNull,
+  JsonNull: Prisma.JsonNull
 };
 
 exports.Prisma.QueryMode = {
@@ -309,6 +338,12 @@ exports.Prisma.QueryMode = {
 exports.Prisma.NullsOrder = {
   first: 'first',
   last: 'last'
+};
+
+exports.Prisma.JsonNullValueFilter = {
+  DbNull: Prisma.DbNull,
+  JsonNull: Prisma.JsonNull,
+  AnyNull: Prisma.AnyNull
 };
 exports.ImageStatus = exports.$Enums.ImageStatus = {
   PENDING: 'PENDING',
@@ -359,7 +394,8 @@ exports.Prisma.ModelName = {
   ImageOptimization: 'ImageOptimization',
   OptimizationSettings: 'OptimizationSettings',
   ImageAltTextHistory: 'ImageAltTextHistory',
-  Subscription: 'Subscription'
+  Subscription: 'Subscription',
+  BillingEvent: 'BillingEvent'
 };
 
 /**

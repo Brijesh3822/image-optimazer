@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { OptimizationSettings } from "../services/settings.server";
+import type { PlanTierType } from "../types/billing";
 import { Button } from "./ui/Button";
 import {
   Sliders,
@@ -21,12 +22,15 @@ const DEFAULT_SETTINGS: OptimizationSettings = {
   quality: 80,
   skipLargerFiles: true,
   preserveDimensions: true,
+  maxWidth: null,
   autoOptimize: false,
 };
 
 interface OptimizationSettingsCardProps {
   settings: OptimizationSettings;
   onChange: (newSettings: OptimizationSettings) => void;
+  plan?: PlanTierType;
+  onNavigateBilling?: () => void;
 }
 
 interface PresetOption {
@@ -74,11 +78,11 @@ const PRESETS: PresetOption[] = [
   {
     id: "original",
     name: "Original Format",
-    description: "Preserves native format (PNG/JPEG) with lossless optimization.",
+    description: "Optimizes images while keeping native JPEG, PNG, or WebP format.",
     format: "original",
     quality: 85,
     preserveDimensions: true,
-    badge: "Lossless",
+    badge: "Native Format",
     icon: FileCode,
   },
 ];
@@ -86,10 +90,17 @@ const PRESETS: PresetOption[] = [
 export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> = ({
   settings,
   onChange,
+  plan,
+  onNavigateBilling,
 }) => {
+  const isFreePlan = plan === "FREE";
   const [localSettings, setLocalSettings] = useState<OptimizationSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    setLocalSettings(settings);
+  }, [settings]);
 
   // Determine which preset matches current settings (if any)
   const currentPresetId = useMemo(() => {
@@ -130,14 +141,16 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
 
       const data = await response.json();
 
-      if (data.success && data.settings) {
+      if (response.ok && data.success && data.settings) {
         onChange(data.settings);
         setLocalSettings(data.settings);
         setMessage({ type: "success", text: "Settings saved successfully." });
       } else {
+        setLocalSettings(settings);
         setMessage({ type: "error", text: data.error || "Unable to save settings." });
       }
     } catch (err: unknown) {
+      setLocalSettings(settings);
       const errorMsg = err instanceof Error ? err.message : "Unable to save settings.";
       setMessage({ type: "error", text: errorMsg });
     } finally {
@@ -153,7 +166,8 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
         borderRadius: "16px",
         padding: "24px",
         boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
-        maxWidth: "840px",
+        maxWidth: "960px",
+        width: "100%",
       }}
     >
       {/* Header */}
@@ -163,8 +177,8 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             width: "40px",
             height: "40px",
             borderRadius: "10px",
-            background: "#ecfdf5",
-            color: "#047857",
+            background: "#eef2ff",
+            color: "#4f46e5",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -231,7 +245,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
         {/* Section 1: Optimization Presets */}
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
-            <Sparkles size={16} color="#047857" />
+            <Sparkles size={16} color="#4f46e5" />
             <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
               Optimization Presets
             </div>
@@ -241,20 +255,14 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
               const isSelected = currentPresetId === p.id;
               const IconComponent = p.icon;
               return (
-                <div
+                <button
                   key={p.id}
-                  role="button"
-                  tabIndex={0}
+                  type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleApplyPreset(p)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      handleApplyPreset(p);
-                    }
-                  }}
                   style={{
-                    border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
-                    background: isSelected ? "#f0fdf4" : "#ffffff",
+                    border: isSelected ? "2px solid #4f46e5" : "1px solid #e2e8f0",
+                    background: isSelected ? "#eef2ff" : "#ffffff",
                     borderRadius: "12px",
                     padding: "14px",
                     cursor: "pointer",
@@ -262,14 +270,15 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
-                    boxShadow: isSelected ? "0 2px 6px rgba(4, 120, 87, 0.12)" : "none",
+                    textAlign: "left",
+                    boxShadow: isSelected ? "0 2px 8px rgba(79, 70, 229, 0.14)" : "none",
                   }}
                 >
                   <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", marginBottom: "6px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <IconComponent size={14} color={isSelected ? "#047857" : "#64748b"} />
-                        <span style={{ fontWeight: 800, fontSize: "13px", color: isSelected ? "#047857" : "#0f172a" }}>
+                        <IconComponent size={14} color={isSelected ? "#4f46e5" : "#64748b"} />
+                        <span style={{ fontWeight: 800, fontSize: "13px", color: isSelected ? "#3730a3" : "#0f172a" }}>
                           {p.name}
                         </span>
                       </div>
@@ -279,8 +288,9 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                           fontWeight: 700,
                           padding: "2px 6px",
                           borderRadius: "9999px",
-                          background: isSelected ? "#dcfce7" : "#f1f5f9",
-                          color: isSelected ? "#15803d" : "#64748b",
+                          background: isSelected ? "#c7d2fe" : "#f1f5f9",
+                          color: isSelected ? "#312e81" : "#64748b",
+                          whiteSpace: "nowrap",
                         }}
                       >
                         {p.badge}
@@ -291,10 +301,10 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                     </div>
                   </div>
 
-                  <div style={{ marginTop: "12px", fontSize: "11px", color: isSelected ? "#047857" : "#475569", fontWeight: 700 }}>
+                  <div style={{ marginTop: "12px", fontSize: "11px", color: isSelected ? "#4338ca" : "#475569", fontWeight: 700 }}>
                     {p.format.toUpperCase()} • {p.quality}% Quality
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -303,49 +313,68 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
         {/* Section 2: Output Format Selector */}
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
-            <Layers size={16} color="#047857" />
+            <Layers size={16} color="#4f46e5" />
             <span style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
               Output Image Format
             </span>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
             {[
               { id: "webp", label: "WEBP", desc: "Universal web performance & compression standard" },
               { id: "avif", label: "AVIF", desc: "Next-gen compression for Pro & Growth plans" },
-              { id: "original", label: "Original", desc: "Preserve original PNG/JPEG file extension" },
+              { id: "original", label: "Original", desc: "Keep native JPEG/PNG/WebP format while optimizing" },
             ].map((fmt) => {
               const isSelected = localSettings.outputFormat === fmt.id;
+              const isAvifLocked = fmt.id === "avif" && isFreePlan;
               return (
-                <div
+                <button
                   key={fmt.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setLocalSettings({ ...localSettings, outputFormat: fmt.id as "webp" | "avif" | "original" })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setLocalSettings({ ...localSettings, outputFormat: fmt.id as "webp" | "avif" | "original" });
-                    }
+                  type="button"
+                  aria-pressed={isSelected}
+                  disabled={isAvifLocked}
+                  onClick={() => {
+                    if (isAvifLocked) return;
+                    setLocalSettings({
+                      ...localSettings,
+                      outputFormat: fmt.id as "webp" | "avif" | "original",
+                    });
                   }}
                   style={{
-                    border: isSelected ? "2px solid #047857" : "1px solid #e2e8f0",
-                    background: isSelected ? "#f0fdf4" : "#ffffff",
+                    border: isSelected ? "2px solid #4f46e5" : "1px solid #e2e8f0",
+                    background: isAvifLocked ? "#f8fafc" : isSelected ? "#eef2ff" : "#ffffff",
                     borderRadius: "10px",
                     padding: "12px 14px",
-                    cursor: "pointer",
+                    cursor: isAvifLocked ? "not-allowed" : "pointer",
+                    opacity: isAvifLocked ? 0.78 : 1,
+                    textAlign: "left",
                     transition: "all 0.15s ease",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span style={{ fontWeight: 800, fontSize: "14px", color: isSelected ? "#047857" : "#0f172a" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                    <span style={{ fontWeight: 800, fontSize: "14px", color: isSelected ? "#3730a3" : "#0f172a" }}>
                       {fmt.label}
                     </span>
-                    {isSelected && <Check size={14} color="#047857" />}
+                    {isAvifLocked ? (
+                      <span
+                        style={{
+                          fontSize: "10px",
+                          fontWeight: 800,
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          background: "#eef2ff",
+                          color: "#4338ca",
+                        }}
+                      >
+                        Pro &amp; Growth
+                      </span>
+                    ) : (
+                      isSelected && <Check size={14} color="#4f46e5" />
+                    )}
                   </div>
                   <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px", lineHeight: 1.35 }}>
                     {fmt.desc}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -353,9 +382,9 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
 
         {/* Section 3: Compression Quality Slider */}
         <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "16px 18px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Gauge size={16} color="#047857" />
+              <Gauge size={16} color="#4f46e5" />
               <div>
                 <label htmlFor="compression-quality-input" style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
                   Compression Quality
@@ -367,7 +396,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             </div>
             <span
               style={{
-                background: "#047857",
+                background: "#4f46e5",
                 color: "#ffffff",
                 padding: "3px 10px",
                 borderRadius: "6px",
@@ -388,7 +417,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             onChange={(e) => setLocalSettings({ ...localSettings, quality: Number(e.target.value) })}
             style={{
               width: "100%",
-              accentColor: "#047857",
+              accentColor: "#4f46e5",
               cursor: "pointer",
               marginTop: "6px",
             }}
@@ -406,6 +435,8 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
             padding: "16px 18px",
             background: "#ffffff",
             borderRadius: "12px",
@@ -420,8 +451,8 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
               Keep original width and height pixels intact without downscaling.
             </div>
           </div>
-          <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px" }}>
-            <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
+          <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px", flexShrink: 0 }}>
+            <span className="sr-only">
               Preserve Original Dimensions
             </span>
             <input
@@ -439,7 +470,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                 left: 0,
                 right: 0,
                 bottom: 0,
-                backgroundColor: localSettings.preserveDimensions ? "#047857" : "#cbd5e1",
+                backgroundColor: localSettings.preserveDimensions ? "#4f46e5" : "#cbd5e1",
                 borderRadius: "24px",
                 transition: "0.2s",
               }}
@@ -461,50 +492,144 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
           </label>
         </div>
 
+        {!localSettings.preserveDimensions && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              padding: "14px 18px",
+              background: "#f8fafc",
+              borderRadius: "12px",
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            <div>
+              <label
+                htmlFor="max-width-input"
+                style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a", display: "block" }}
+              >
+                Maximum Image Width (px)
+              </label>
+              <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                Images wider than this limit are scaled down proportionally (100–10000 px, default 2048 px if blank).
+              </div>
+            </div>
+            <input
+              id="max-width-input"
+              type="number"
+              min={100}
+              max={10000}
+              step={10}
+              placeholder="2048"
+              value={localSettings.maxWidth ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : NaN;
+                setLocalSettings({
+                  ...localSettings,
+                  maxWidth: Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null,
+                });
+              }}
+              style={{
+                width: "110px",
+                padding: "7px 10px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                fontSize: "13px",
+                fontWeight: 700,
+                color: "#0f172a",
+                background: "#ffffff",
+              }}
+            />
+          </div>
+        )}
+
         {/* Section 5: Automatic Optimization (Webhooks) */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
             padding: "16px 18px",
-            background: localSettings.autoOptimize ? "#f0fdf4" : "#ffffff",
+            background: localSettings.autoOptimize ? "#eef2ff" : "#ffffff",
             borderRadius: "12px",
-            border: localSettings.autoOptimize ? "1px solid #bbf7d0" : "1px solid #e2e8f0",
+            border: localSettings.autoOptimize ? "1px solid #c7d2fe" : "1px solid #e2e8f0",
             transition: "all 0.15s ease",
           }}
         >
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <div style={{ fontSize: "14px", fontWeight: 700, color: localSettings.autoOptimize ? "#166534" : "#0f172a" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: localSettings.autoOptimize ? "#3730a3" : "#0f172a" }}>
                 Automatic Optimization
               </div>
-              <span
-                style={{
-                  background: localSettings.autoOptimize ? "#dcfce7" : "#f1f5f9",
-                  color: localSettings.autoOptimize ? "#15803d" : "#64748b",
-                  padding: "2px 8px",
-                  borderRadius: "9999px",
-                  fontSize: "10px",
-                  fontWeight: 800,
-                }}
-              >
-                {localSettings.autoOptimize ? "ACTIVE" : "DISABLED"}
-              </span>
+              {isFreePlan ? (
+                <span
+                  style={{
+                    background: "#eef2ff",
+                    color: "#4338ca",
+                    padding: "2px 8px",
+                    borderRadius: "9999px",
+                    fontSize: "10px",
+                    fontWeight: 800,
+                  }}
+                >
+                  PRO &amp; GROWTH
+                </span>
+              ) : (
+                <span
+                  style={{
+                    background: localSettings.autoOptimize ? "#c7d2fe" : "#f1f5f9",
+                    color: localSettings.autoOptimize ? "#312e81" : "#64748b",
+                    padding: "2px 8px",
+                    borderRadius: "9999px",
+                    fontSize: "10px",
+                    fontWeight: 800,
+                  }}
+                >
+                  {localSettings.autoOptimize ? "ACTIVE" : "DISABLED"}
+                </span>
+              )}
             </div>
-            <div style={{ fontSize: "12px", color: localSettings.autoOptimize ? "#15803d" : "#64748b", marginTop: "2px" }}>
+            <div style={{ fontSize: "12px", color: localSettings.autoOptimize ? "#4338ca" : "#64748b", marginTop: "2px" }}>
               Automatically optimize newly uploaded store product images in the background via webhooks.
+              {isFreePlan && onNavigateBilling && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    onClick={onNavigateBilling}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      color: "#4f46e5",
+                      fontWeight: 700,
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                      fontSize: "12px",
+                    }}
+                  >
+                    Upgrade plan
+                  </button>
+                </>
+              )}
             </div>
           </div>
-          <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px" }}>
-            <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
+          <label style={{ position: "relative", display: "inline-block", width: "44px", height: "24px", flexShrink: 0, opacity: isFreePlan ? 0.55 : 1 }}>
+            <span className="sr-only">
               Automatic Optimization
             </span>
             <input
               type="checkbox"
               aria-label="Automatic Optimization"
-              checked={localSettings.autoOptimize}
+              disabled={isFreePlan}
+              checked={isFreePlan ? false : localSettings.autoOptimize}
               onChange={(e) => {
+                if (isFreePlan) return;
                 const next = { ...localSettings, autoOptimize: e.target.checked };
                 setLocalSettings(next);
                 handleSave(next);
@@ -519,7 +644,7 @@ export const OptimizationSettingsCard: React.FC<OptimizationSettingsCardProps> =
                 left: 0,
                 right: 0,
                 bottom: 0,
-                backgroundColor: localSettings.autoOptimize ? "#047857" : "#cbd5e1",
+                backgroundColor: localSettings.autoOptimize ? "#4f46e5" : "#cbd5e1",
                 borderRadius: "24px",
                 transition: "0.2s",
               }}

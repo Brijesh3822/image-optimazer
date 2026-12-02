@@ -1,6 +1,12 @@
 import prisma from "../db.server";
+import { sanitizeErrorMessage } from "../utils/security.server";
 
 const startTime = Date.now();
+
+const HEALTH_RESPONSE_HEADERS = {
+  "Cache-Control": "no-cache, no-store, must-revalidate",
+  "X-Content-Type-Options": "nosniff",
+};
 
 export const loader = async () => {
   const uptimeSeconds = Math.floor((Date.now() - startTime) / 1000);
@@ -16,8 +22,9 @@ export const loader = async () => {
     dbStatus = "connected";
   } catch (err: unknown) {
     dbStatus = "disconnected";
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    console.error("[HealthCheck] Database check failed:", errorMsg);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const safeMsg = sanitizeErrorMessage(rawMsg, "Database connectivity check failed");
+    console.error("[HealthCheck] Database check failed:", safeMsg);
     return Response.json(
       {
         status: "unhealthy",
@@ -28,7 +35,10 @@ export const loader = async () => {
           },
         },
       },
-      { status: 503 }
+      {
+        status: 503,
+        headers: HEALTH_RESPONSE_HEADERS,
+      }
     );
   }
 
@@ -46,9 +56,7 @@ export const loader = async () => {
     },
     {
       status: 200,
-      headers: {
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-      },
+      headers: HEALTH_RESPONSE_HEADERS,
     }
   );
 };

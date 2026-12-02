@@ -1,5 +1,37 @@
 export type PlanTierType = "FREE" | "PRO" | "GROWTH";
 
+export type SubscriptionStatusType =
+  | "PENDING"
+  | "ACTIVE"
+  | "CANCELLED"
+  | "EXPIRED"
+  | "DECLINED"
+  | "FROZEN";
+
+export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatusType[] = [
+  "PENDING",
+  "ACTIVE",
+  "CANCELLED",
+  "EXPIRED",
+  "DECLINED",
+  "FROZEN",
+] as const;
+
+export const BILLING_RENEWAL_SYNC_GRACE_MS = 24 * 60 * 60 * 1000;
+
+export const ALLOWED_SUBSCRIPTION_TRANSITIONS: Record<
+  SubscriptionStatusType | "NONE",
+  readonly SubscriptionStatusType[]
+> = {
+  NONE: ["PENDING", "ACTIVE"],
+  PENDING: ["PENDING", "ACTIVE", "CANCELLED", "DECLINED", "EXPIRED"],
+  ACTIVE: ["ACTIVE", "PENDING", "CANCELLED", "EXPIRED", "FROZEN", "DECLINED"],
+  CANCELLED: ["CANCELLED", "PENDING", "ACTIVE"],
+  EXPIRED: ["EXPIRED", "PENDING", "ACTIVE", "CANCELLED"],
+  DECLINED: ["DECLINED", "PENDING", "ACTIVE", "CANCELLED"],
+  FROZEN: ["FROZEN", "ACTIVE", "CANCELLED", "EXPIRED"],
+};
+
 export interface PlanConfig {
   id: PlanTierType;
   name: string;
@@ -25,7 +57,10 @@ export interface MonthlyUsageInfo {
   remaining: number;
   percentage: number;
   plan: PlanTierType;
-  status: string;
+  requestedPlan?: PlanTierType | null;
+  status: SubscriptionStatusType | string;
+  isActivePaidPlan?: boolean;
+  isPendingConfirmation?: boolean;
   isApproachingLimit: boolean; // >= 80%
   isNearLimit: boolean;        // >= 90%
   isLimitReached: boolean;     // 100%
@@ -123,11 +158,130 @@ export const PLAN_CONFIGS: Record<PlanTierType, PlanConfig> = {
 };
 
 /**
+ * Strictly parses a plan identifier into `"FREE" | "PRO" | "GROWTH"`, returning `null`
+ * if unknown/invalid so unrecognized strings never grant paid features or silently cancel plans.
+ */
+export function parsePlanTier(planId: unknown): PlanTierType | null {
+  if (typeof planId !== "string") return null;
+  const normalized = planId.trim().toUpperCase();
+  if (normalized === "FREE" || normalized === "PRO" || normalized === "GROWTH") {
+    return normalized;
+  }
+  return null;
+}
+
+/**
+ * Normalizes a billing status string against the known `SubscriptionStatusType` enum.
+ */
+export function normalizeSubscriptionStatus(status: unknown): SubscriptionStatusType | "UNKNOWN" {
+  if (typeof status !== "string") return "UNKNOWN";
+  const normalized = status.trim().toUpperCase();
+  if (normalized === "ACCEPTED") {
+    return "PENDING";
+  }
+  if ((SUBSCRIPTION_STATUSES as readonly string[]).includes(normalized)) {
+    return normalized as SubscriptionStatusType;
+  }
+  return "UNKNOWN";
+}
+
+/**
+ * Checks whether transitioning from `currentStatus` to `nextStatus` is valid in the billing state machine.
+ */
+export function isValidSubscriptionTransition(
+  currentStatus: SubscriptionStatusType | "NONE" | unknown,
+  nextStatus: unknown
+): boolean {
+  const toNorm = normalizeSubscriptionStatus(nextStatus);
+  if (toNorm === "UNKNOWN") return false;
+  if (currentStatus === "NONE" || currentStatus === null || currentStatus === undefined) {
+    return ALLOWED_SUBSCRIPTION_TRANSITIONS.NONE.includes(toNorm);
+  }
+  const fromNorm = normalizeSubscriptionStatus(currentStatus);
+  if (fromNorm === "UNKNOWN") {
+    // Unknown existing state may only transition safely after verification to CANCELLED/EXPIRED/ACTIVE
+    return toNorm === "CANCELLED" || toNorm === "EXPIRED" || toNorm === "ACTIVE" || toNorm === "PENDING";
+  }
+  return ALLOWED_SUBSCRIPTION_TRANSITIONS[fromNorm].includes(toNorm);
+}
+
+/**
+ * Resolves the authoritative effective plan tier for feature & quota enforcement.
+ * Paid entitlements (`PRO` / `GROWTH`) are granted ONLY when:
+ * - shop is installed (`installed !== false`),
+ * - `subscription.status` is strictly `"ACTIVE"`,
+ * - `subscription.plan` is `"PRO"` or `"GROWTH"`, and
+ * - any set `currentPeriodEnd` has not lapsed beyond the 24h billing-renewal sync window.
+ * Pending, cancelled, expired, declined, frozen, missing, or unknown states enforce `"FREE"`.
+ */
+export function resolveEffectivePlanTier(
+  subscription?: {
+    plan?: unknown;
+    status?: unknown;
+    currentPeriodEnd?: Date | string | null;
+  } | null,
+  options?: {
+    installed?: boolean;
+    now?: Date;
+  }
+): PlanTierType {
+  if (options?.installed === false) return "FREE";
+  if (!subscription) return "FREE";
+
+  const normStatus = normalizeSubscriptionStatus(subscription.status);
+  if (normStatus !== "ACTIVE") {
+    return "FREE";
+  }
+
+  const parsedPlan = parsePlanTier(subscription.plan);
+  if (!parsedPlan || parsedPlan === "FREE") {
+    return "FREE";
+  }
+
+  if (subscription.currentPeriodEnd) {
+    const endMs = new Date(subscription.currentPeriodEnd).getTime();
+    const nowMs = (options?.now ?? new Date()).getTime();
+    if (Number.isFinite(endMs) && endMs + BILLING_RENEWAL_SYNC_GRACE_MS < nowMs) {
+      return "FREE";
+    }
+  }
+
+  return parsedPlan;
+}
+
+/**
+ * Returns `true` when the local subscription should be re-verified with Shopify Admin GraphQL
+ * (e.g., pending confirmation or paid cycle period boundary passed).
+ */
+export function needsSubscriptionResync(
+  subscription?: {
+    plan?: unknown;
+    status?: unknown;
+    currentPeriodEnd?: Date | string | null;
+  } | null,
+  now: Date = new Date()
+): boolean {
+  if (!subscription) return false;
+  const status = normalizeSubscriptionStatus(subscription.status);
+  if (status === "PENDING" || status === "FROZEN") {
+    return true;
+  }
+  const plan = parsePlanTier(subscription.plan);
+  if (status === "ACTIVE" && plan && plan !== "FREE" && subscription.currentPeriodEnd) {
+    const endMs = new Date(subscription.currentPeriodEnd).getTime();
+    if (Number.isFinite(endMs) && endMs <= now.getTime()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Returns the centralized plan configuration for a given plan tier.
  */
 export function getPlanConfig(planId: string = "FREE"): PlanConfig {
-  const normalized = planId.toUpperCase() as PlanTierType;
-  return PLAN_CONFIGS[normalized] || PLAN_CONFIGS.FREE;
+  const parsed = parsePlanTier(planId);
+  return parsed ? PLAN_CONFIGS[parsed] : PLAN_CONFIGS.FREE;
 }
 
 /**

@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from "react";
 import type { ShopifyFile } from "./ShopifyFilesGrid";
+import { formatBytes } from "../utils/formatters";
+import { Modal } from "./ui/Modal";
+import { Button } from "./ui/Button";
+import { CheckCircle2, Clock, RefreshCw, Zap } from "./ui/Icons";
 
 export interface OptimizationPreviewData {
   success: boolean;
@@ -43,6 +47,9 @@ interface OptimizationPreviewModalProps {
   isOpen: boolean;
   file: ShopifyFile | null;
   shopDomain?: string;
+  format?: string;
+  quality?: number;
+  width?: number;
   loading: boolean;
   data: OptimizationPreviewData | null;
   error: string | null;
@@ -50,12 +57,13 @@ interface OptimizationPreviewModalProps {
   onOptimizationSuccess?: (result: ReplaceSuccessData) => void;
 }
 
-import { formatBytes } from "../utils/formatters";
-
 export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> = ({
   isOpen,
   file,
   shopDomain,
+  format = "webp",
+  quality = 80,
+  width,
   loading,
   data,
   error,
@@ -68,6 +76,8 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
   const [reauthUrl, setReauthUrl] = useState<string | null>(null);
   const [completedData, setCompletedData] = useState<ReplaceSuccessData | null>(null);
   const [checkingPermissions, setCheckingPermissions] = useState(false);
+  const [viewMode, setViewMode] = useState<"slider" | "side_by_side">("slider");
+  const [sliderPosition, setSliderPosition] = useState<number>(50);
 
   // Reset state when modal opens with a new file
   useEffect(() => {
@@ -78,10 +88,11 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
       setReauthUrl(null);
       setCompletedData(null);
       setCheckingPermissions(false);
+      setSliderPosition(50);
     }
   }, [isOpen, file?.id]);
 
-  if (!isOpen || !file) return null;
+  if (!file) return null;
 
   const handleVerifyPermissions = async () => {
     setCheckingPermissions(true);
@@ -114,11 +125,10 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
     setReplaceError(null);
     setReauthUrl(null);
 
-    // Step progression animation timers for clear UX feedback
-    setReplaceStep("Optimizing image with Sharp...");
-    const t1 = setTimeout(() => setReplaceStep("Uploading to Shopify storage..."), 700);
-    const t2 = setTimeout(() => setReplaceStep("Updating Shopify file..."), 1500);
-    const t3 = setTimeout(() => setReplaceStep("Waiting for Shopify processing..."), 2300);
+    setReplaceStep("Compressing image with Sharp...");
+    const t1 = setTimeout(() => setReplaceStep("Uploading staged asset to Shopify..."), 700);
+    const t2 = setTimeout(() => setReplaceStep("Updating Shopify file record..."), 1500);
+    const t3 = setTimeout(() => setReplaceStep("Waiting for Shopify CDN processing..."), 2300);
 
     try {
       const response = await fetch("/api/optimize-file", {
@@ -129,8 +139,9 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
           imageUrl: file.url,
           fileName: file.name,
           altText: file.alt,
-          format: "webp",
-          quality: 80,
+          format,
+          quality,
+          ...(width && width > 0 ? { width } : {}),
         }),
       });
 
@@ -138,7 +149,7 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
       clearTimeout(t2);
       clearTimeout(t3);
 
-      setReplaceStep("Verifying updated file...");
+      setReplaceStep("Verifying updated Shopify file...");
 
       const result = await response.json();
 
@@ -168,782 +179,666 @@ export const OptimizationPreviewModal: React.FC<OptimizationPreviewModalProps> =
   };
 
   const handleClose = () => {
-    if (replacing) return; // Prevent closing mid-mutation
+    if (replacing) return;
     onClose();
   };
 
+  const isSkippedNotice = Boolean(data?.error?.includes("larger") || replaceError?.includes("larger"));
+  const effectiveError = replaceError || error || (data && !data.success ? data.error : null);
+
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 9999,
-        padding: "20px",
-        fontFamily:
-          "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
-      }}
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      preventClose={replacing}
+      maxWidth="880px"
+      headerVariant="dark"
+      eyebrow={completedData ? "Optimization Complete" : "Before / After Inspection"}
+      title={file.name}
+      bodyBackground="#f8fafc"
+      footer={
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", width: "100%" }}>
+          <div style={{ fontSize: "12px", color: "#64748b" }}>
+            {!loading && data?.success && !completedData && (
+              <span>
+                Target: <strong>{format === "original" ? "Original" : format.toUpperCase()}</strong> • Quality:{" "}
+                <strong>{quality}%</strong>
+                {width ? ` • Max ${width}px wide` : ""}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={handleClose}
+              disabled={replacing}
+            >
+              {completedData ? "Done" : "Cancel"}
+            </Button>
+
+            {!loading && !completedData && data && data.success && (
+              <Button
+                variant="primary"
+                size="md"
+                icon={<Zap size={14} />}
+                onClick={handleOptimizeAndReplace}
+                loading={replacing}
+                loadingText={replaceStep}
+              >
+                Optimize &amp; Replace
+              </Button>
+            )}
+          </div>
+        </div>
+      }
     >
-      {/* Backdrop */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label="Close modal"
-        onClick={handleClose}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === "Escape") handleClose();
-        }}
-        style={{
-          position: "fixed",
-          inset: 0,
-          backgroundColor: "rgba(15, 23, 42, 0.65)",
-          backdropFilter: "blur(4px)",
-        }}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        style={{
-          position: "relative",
-          zIndex: 10000,
-          background: "#ffffff",
-          borderRadius: "20px",
-          width: "100%",
-          maxWidth: "840px",
-          maxHeight: "90vh",
-          overflowY: "auto",
-          boxShadow:
-            "0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.05)",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {/* Header */}
+      {/* Initial Optimization Loading State */}
+      {loading && (
+        <div style={{ textAlign: "center", padding: "48px 24px", color: "#1e293b" }}>
+          <div
+            style={{
+              display: "inline-block",
+              width: "44px",
+              height: "44px",
+              border: "4px solid #e2e8f0",
+              borderTopColor: "#4f46e5",
+              borderRadius: "50%",
+              animation: "spin 0.8s linear infinite",
+              marginBottom: "16px",
+            }}
+          />
+          <div style={{ fontSize: "16px", fontWeight: 700 }}>
+            Generating Optimization Preview...
+          </div>
+          <div style={{ fontSize: "13px", color: "#64748b", marginTop: "6px" }}>
+            Compressing {format === "original" ? "native format" : format.toUpperCase()} preview at quality {quality}%.
+          </div>
+        </div>
+      )}
+
+      {/* Replacement Processing Overlay State */}
+      {replacing && (
         <div
           style={{
-            padding: "20px 24px",
-            borderBottom: "1px solid #e5e7eb",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
-            borderRadius: "20px 20px 0 0",
-            color: "#ffffff",
+            textAlign: "center",
+            padding: "48px 24px",
+            background: "#ffffff",
+            borderRadius: "16px",
+            border: "1px solid #e2e8f0",
           }}
         >
-          <div>
-            <div
-              style={{
-                fontSize: "11px",
-                fontWeight: 700,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                color: "#93c5fd",
-                marginBottom: "4px",
-              }}
-            >
-              {completedData ? "Optimization Complete" : "Before / After Preview"}
-            </div>
-            <div style={{ fontSize: "18px", fontWeight: 800 }}>
-              {file.name}
-            </div>
+          <div
+            style={{
+              display: "inline-block",
+              width: "48px",
+              height: "48px",
+              border: "4px solid #e0e7ff",
+              borderTopColor: "#4f46e5",
+              borderRadius: "50%",
+              animation: "spin 0.8s linear infinite",
+              marginBottom: "16px",
+            }}
+          />
+          <div style={{ fontSize: "17px", fontWeight: 800, color: "#312e81" }}>
+            {replaceStep}
           </div>
-          {!replacing && (
-            <button
-              type="button"
-              onClick={handleClose}
+          <div style={{ fontSize: "13px", color: "#64748b", marginTop: "6px" }}>
+            Please keep this dialog open while Shopify processes the updated image asset.
+          </div>
+        </div>
+      )}
+
+      {/* Skipped Output Larger Guard */}
+      {!loading && !replacing && isSkippedNotice && (
+        <div
+          style={{
+            background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
+            border: "1px solid #fde68a",
+            borderRadius: "16px",
+            padding: "20px 22px",
+            color: "#92400e",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+            <span
               style={{
-                background: "rgba(255, 255, 255, 0.1)",
-                border: "none",
+                background: "#d97706",
                 color: "#ffffff",
                 borderRadius: "50%",
-                width: "32px",
-                height: "32px",
+                width: "28px",
+                height: "28px",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: "pointer",
-                fontSize: "18px",
-                lineHeight: 1,
+                flexShrink: 0,
               }}
             >
-              ✕
-            </button>
+              <Clock size={15} />
+            </span>
+            <div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "#92400e" }}>
+                Optimization Skipped (Original Kept)
+              </div>
+              <div style={{ fontSize: "13px", color: "#b45309" }}>
+                The compressed output was not smaller than the original image, so your Shopify asset was left untouched.
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gap: "10px",
+              background: "rgba(255, 255, 255, 0.75)",
+              borderRadius: "12px",
+              padding: "12px 14px",
+              border: "1px solid #fef3c7",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
+                Original Size
+              </div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "#78350f" }}>
+                {formatBytes(data?.originalSize || file.fileSize)}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
+                Preview Size
+              </div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "#78350f" }}>
+                {formatBytes(data?.optimizedSize || data?.originalSize)}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
+                Space Saved
+              </div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "#78350f" }}>
+                0 B (0%)
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Standard Error / Permission Recovery Notice */}
+      {!loading && !replacing && !isSkippedNotice && effectiveError && (
+        <div
+          role="alert"
+          style={{
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: "14px",
+            padding: "20px",
+            color: "#991b1b",
+          }}
+        >
+          <div style={{ fontSize: "15px", fontWeight: 800, marginBottom: "6px" }}>
+            Unable to Optimize Preview
+          </div>
+          <div style={{ fontSize: "13px", lineHeight: 1.55, marginBottom: "10px" }}>
+            {/write_files|access denied|access scope|permissions|missing_scope/i.test(effectiveError)
+              ? "Image replacement requires permission to modify Shopify Files (write_files)."
+              : effectiveError}
+          </div>
+
+          {/write_files|access denied|access scope|permissions|reauth/i.test(effectiveError) && (
+            <div style={{ marginTop: "12px", display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Zap size={13} />}
+                onClick={() => {
+                  const target =
+                    reauthUrl ||
+                    (shopDomain ? `https://${shopDomain}/admin/oauth/install` : "/auth/login");
+                  const absoluteUrl = target.startsWith("http")
+                    ? target
+                    : `${window.location.origin}${target}`;
+                  try {
+                    if (window.top && window.top !== window) {
+                      window.top.location.href = absoluteUrl;
+                    } else {
+                      window.location.href = absoluteUrl;
+                    }
+                  } catch {
+                    window.open(absoluteUrl, "_top");
+                  }
+                }}
+              >
+                Grant write_files Permission
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RefreshCw size={13} />}
+                loading={checkingPermissions}
+                loadingText="Checking..."
+                onClick={handleVerifyPermissions}
+              >
+                Verify Permission
+              </Button>
+            </div>
           )}
         </div>
+      )}
 
-        {/* Modal Body */}
-        <div style={{ padding: "24px", background: "#f8fafc", flexGrow: 1 }}>
-          {/* Initial Optimization Loading State */}
-          {loading && (
-            <div
-              style={{
-                textAlign: "center",
-                padding: "48px 24px",
-                color: "#1e293b",
-              }}
-            >
-              <div
-                style={{
-                  display: "inline-block",
-                  width: "48px",
-                  height: "48px",
-                  border: "4px solid #e2e8f0",
-                  borderTopColor: "#2563eb",
-                  borderRadius: "50%",
-                  animation: "spin 0.8s linear infinite",
-                  marginBottom: "16px",
-                }}
-              />
-              <style>{`
-                @keyframes spin {
-                  0% { transform: rotate(0deg); }
-                  100% { transform: rotate(360deg); }
-                }
-              `}</style>
-              <div style={{ fontSize: "16px", fontWeight: 700 }}>
-                Downloading & Optimizing with Sharp...
+      {/* SUCCESS UI */}
+      {!loading && !replacing && completedData && (
+        <div
+          style={{
+            background: "linear-gradient(135deg, #065f46 0%, #047857 100%)",
+            borderRadius: "16px",
+            padding: "22px 24px",
+            color: "#ffffff",
+            boxShadow: "0 10px 20px -3px rgba(4, 120, 87, 0.25)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+            <CheckCircle2 size={24} color="#6ee7b7" />
+            <div style={{ fontSize: "19px", fontWeight: 800 }}>
+              Image optimized and updated in Shopify
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gap: "12px",
+              background: "rgba(255, 255, 255, 0.12)",
+              borderRadius: "12px",
+              padding: "14px 16px",
+              border: "1px solid rgba(255, 255, 255, 0.18)",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: "11px", textTransform: "uppercase", color: "#a7f3d0", fontWeight: 700 }}>
+                Original Size
               </div>
-              <div style={{ fontSize: "13px", color: "#64748b", marginTop: "6px" }}>
-                Generating lossless/high-compression WebP preview.
+              <div style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
+                {formatBytes(completedData.originalSize)}
               </div>
             </div>
-          )}
 
-          {/* Replacement Processing Overlay State */}
-          {replacing && (
+            <div>
+              <div style={{ fontSize: "11px", textTransform: "uppercase", color: "#a7f3d0", fontWeight: 700 }}>
+                Optimized Size
+              </div>
+              <div style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
+                {formatBytes(completedData.optimizedSize)}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: "11px", textTransform: "uppercase", color: "#a7f3d0", fontWeight: 700 }}>
+                Space Saved
+              </div>
+              <div style={{ fontSize: "17px", fontWeight: 800, color: "#6ee7b7", marginTop: "2px" }}>
+                {formatBytes(completedData.savedBytes)} ({completedData.savedPercentage}%)
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: "14px",
+              display: "flex",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "8px",
+              fontSize: "12px",
+              color: "#d1fae5",
+              fontWeight: 600,
+            }}
+          >
+            <span>
+              Format: {completedData.originalFormat.toUpperCase()} → {completedData.optimizedFormat.toUpperCase()}
+            </span>
+            <span>
+              Dimensions: {completedData.optimizedWidth} × {completedData.optimizedHeight}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Before / After Interactive Comparison View */}
+      {!loading && !replacing && data && data.success && !completedData && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          {/* Savings Summary Banner + View Mode Switcher */}
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #e2e8f0",
+              borderRadius: "14px",
+              padding: "16px 18px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.06em", color: "#15803d", fontWeight: 800 }}>
+                Estimated Savings ({data.originalFormat?.toUpperCase()} → {data.optimizedFormat?.toUpperCase()})
+              </div>
+              <div style={{ fontSize: "20px", fontWeight: 800, color: "#0f172a", marginTop: "2px" }}>
+                {formatBytes(data.savedBytes)}{" "}
+                <span style={{ fontSize: "15px", color: "#15803d", fontWeight: 800 }}>
+                  ({data.savedPercentage}% smaller)
+                </span>
+              </div>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Comparison view mode"
+              style={{
+                display: "inline-flex",
+                background: "#f1f5f9",
+                padding: "3px",
+                borderRadius: "10px",
+                gap: "3px",
+              }}
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "slider"}
+                onClick={() => setViewMode("slider")}
+                style={{
+                  padding: "6px 12px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: viewMode === "slider" ? "#ffffff" : "transparent",
+                  color: viewMode === "slider" ? "#4f46e5" : "#475569",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  boxShadow: viewMode === "slider" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                }}
+              >
+                Comparison Slider
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "side_by_side"}
+                onClick={() => setViewMode("side_by_side")}
+                style={{
+                  padding: "6px 12px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: viewMode === "side_by_side" ? "#ffffff" : "transparent",
+                  color: viewMode === "side_by_side" ? "#4f46e5" : "#475569",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  boxShadow: viewMode === "side_by_side" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                }}
+              >
+                Side-by-Side
+              </button>
+            </div>
+          </div>
+
+          {viewMode === "slider" && file.url && data.optimizedDataUrl ? (
             <div
               style={{
-                textAlign: "center",
-                padding: "48px 24px",
                 background: "#ffffff",
-                borderRadius: "16px",
                 border: "1px solid #e2e8f0",
-                boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05)",
-              }}
-            >
-              <div
-                style={{
-                  display: "inline-block",
-                  width: "52px",
-                  height: "52px",
-                  border: "4px solid #dcfce7",
-                  borderTopColor: "#059669",
-                  borderRadius: "50%",
-                  animation: "spin 0.8s linear infinite",
-                  marginBottom: "16px",
-                }}
-              />
-              <div style={{ fontSize: "18px", fontWeight: 800, color: "#065f46" }}>
-                {replaceStep}
-              </div>
-              <div style={{ fontSize: "13px", color: "#64748b", marginTop: "6px" }}>
-                Please keep this window open while Shopify processes the file update.
-              </div>
-            </div>
-          )}
-
-          {/* Specialized UI when optimization is skipped (e.g. larger file) */}
-          {!loading && !replacing && (data?.error?.includes("larger") || replaceError?.includes("larger")) && (
-            <div
-              style={{
-                background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
-                border: "1px solid #fde68a",
                 borderRadius: "16px",
-                padding: "22px 24px",
-                color: "#92400e",
-                marginBottom: "20px",
-                boxShadow: "0 6px 12px -2px rgba(217, 119, 6, 0.12)",
+                padding: "16px",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
-                <span
+              {/* Interactive Split Comparison Viewport */}
+              <div
+                className="s-checkerboard"
+                style={{
+                  position: "relative",
+                  width: "100%",
+                  height: "320px",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  border: "1px solid #cbd5e1",
+                  userSelect: "none",
+                }}
+              >
+                {/* Optimized Base Layer (After) */}
+                <img
+                  src={data.optimizedDataUrl}
+                  alt="Optimized preview"
                   style={{
-                    background: "#d97706",
-                    color: "#ffffff",
-                    borderRadius: "50%",
-                    width: "28px",
-                    height: "28px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 800,
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    pointerEvents: "none",
+                  }}
+                />
+
+                {/* Original Clipped Layer (Before) */}
+                <img
+                  src={file.url}
+                  alt="Original preview"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    clipPath: `inset(0 ${100 - sliderPosition}% 0 0)`,
+                    pointerEvents: "none",
+                  }}
+                />
+
+                {/* Divider Line */}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    left: `${sliderPosition}%`,
+                    width: "2px",
+                    background: "#4f46e5",
+                    boxShadow: "0 0 0 1px rgba(255,255,255,0.8)",
+                    pointerEvents: "none",
                   }}
                 >
-                  ⏸
-                </span>
-                <div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#92400e" }}>
-                    OPTIMIZATION SKIPPED
-                  </div>
-                  <div style={{ fontSize: "13px", color: "#b45309" }}>
-                    The optimized image was not smaller than the original.
-                  </div>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                  gap: "10px",
-                  background: "rgba(255, 255, 255, 0.7)",
-                  borderRadius: "12px",
-                  padding: "12px 14px",
-                  border: "1px solid #fef3c7",
-                  marginBottom: "12px",
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: "11px", fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
-                    Original Size
-                  </div>
-                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#78350f" }}>
-                    {formatBytes(data?.originalSize || file?.fileSize)}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: "11px", fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
-                    Optimized Size
-                  </div>
-                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#78350f" }}>
-                    {formatBytes(data?.optimizedSize || data?.originalSize)}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: "11px", fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
-                    Space Saved
-                  </div>
-                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#78350f" }}>
-                    0 B (0.00%)
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ fontSize: "12px", color: "#92400e", display: "flex", justifyContent: "space-between" }}>
-                <span><strong>Shopify:</strong> File was not updated (Protected)</span>
-                <span><strong>Reason:</strong> Optimized file is larger or equal to original.</span>
-              </div>
-            </div>
-          )}
-
-          {/* Standard Errors/Notices from initial preview or replacement */}
-          {!loading && !replacing && !(data?.error?.includes("larger") || replaceError?.includes("larger")) && (error || replaceError || (data && !data.success)) && (
-            <div
-              style={{
-                background: "#fef2f2",
-                border: "1px solid #fecaca",
-                borderRadius: "14px",
-                padding: "20px",
-                color: "#991b1b",
-                marginBottom: "16px",
-              }}
-            >
-              <div style={{ fontSize: "16px", fontWeight: 800, marginBottom: "8px" }}>
-                Optimization Notice
-              </div>
-              <div style={{ fontSize: "14px", lineHeight: 1.6, marginBottom: "10px" }}>
-                {/write_files|access denied|access scope|permissions|missing_scope/i.test(
-                  replaceError || error || data?.error || ""
-                )
-                  ? "Image replacement requires permission to modify Shopify Files."
-                  : replaceError || error || data?.error || "Could not optimize this file."}
-              </div>
-
-              {/write_files|access denied|access scope|permissions|reauth/i.test(
-                replaceError || error || data?.error || ""
-              ) && (
-                <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "flex-start" }}>
                   <div
                     style={{
-                      background: "#fee2e2",
-                      border: "1px solid #fca5a5",
-                      color: "#991b1b",
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                    }}
-                  >
-                    Required permission: <code>write_files</code>
-                  </div>
-                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target =
-                          reauthUrl ||
-                          (shopDomain ? `https://${shopDomain}/admin/oauth/install` : "/auth/login");
-                        const absoluteUrl = target.startsWith("http")
-                          ? target
-                          : `${window.location.origin}${target}`;
-
-                        try {
-                          if (window.top && window.top !== window) {
-                            window.top.location.href = absoluteUrl;
-                          } else {
-                            window.location.href = absoluteUrl;
-                          }
-                        } catch {
-                          window.open(absoluteUrl, "_top");
-                        }
-                      }}
-                      style={{
-                        background: "#047857",
-                        color: "#ffffff",
-                        border: "none",
-                        borderRadius: "8px",
-                        padding: "10px 18px",
-                        fontSize: "13px",
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        boxShadow: "0 4px 6px -1px rgba(4, 120, 87, 0.2)",
-                      }}
-                    >
-                      <span>⚡</span> Grant File Permission in Shopify
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleVerifyPermissions}
-                      disabled={checkingPermissions}
-                      style={{
-                        background: "#ffffff",
-                        color: "#1e293b",
-                        border: "1px solid #cbd5e1",
-                        borderRadius: "8px",
-                        padding: "10px 16px",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        cursor: checkingPermissions ? "not-allowed" : "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                      }}
-                    >
-                      <span>🔄</span> {checkingPermissions ? "Checking..." : "Verify Permission"}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* SUCCESS UI — Final Complete State */}
-          {!loading && !replacing && completedData && (
-            <div>
-              <div
-                style={{
-                  background: "linear-gradient(135deg, #064e3b 0%, #047857 100%)",
-                  borderRadius: "16px",
-                  padding: "22px 24px",
-                  color: "#ffffff",
-                  marginBottom: "20px",
-                  boxShadow: "0 10px 20px -3px rgba(4, 120, 87, 0.25)",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
-                  <div
-                    style={{
+                      position: "absolute",
+                      top: "50%",
+                      left: "50%",
+                      transform: "translate(-50%, -50%)",
                       width: "28px",
                       height: "28px",
                       borderRadius: "50%",
-                      background: "#10b981",
+                      background: "#4f46e5",
+                      color: "#ffffff",
+                      border: "2px solid #ffffff",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      fontWeight: 800,
-                    }}
-                  >
-                    ✓
-                  </div>
-                  <div style={{ fontSize: "20px", fontWeight: 800 }}>
-                    Image optimized successfully
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                    gap: "12px",
-                    background: "rgba(255, 255, 255, 0.1)",
-                    borderRadius: "12px",
-                    padding: "14px 16px",
-                    border: "1px solid rgba(255, 255, 255, 0.15)",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: "11px", textTransform: "uppercase", color: "#a7f3d0", fontWeight: 700 }}>
-                      Original Size
-                    </div>
-                    <div style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
-                      {formatBytes(completedData.originalSize)}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: "11px", textTransform: "uppercase", color: "#a7f3d0", fontWeight: 700 }}>
-                      Optimized Size
-                    </div>
-                    <div style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
-                      {formatBytes(completedData.optimizedSize)}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: "11px", textTransform: "uppercase", color: "#a7f3d0", fontWeight: 700 }}>
-                      Space Saved
-                    </div>
-                    <div style={{ fontSize: "17px", fontWeight: 800, color: "#6ee7b7", marginTop: "2px" }}>
-                      {formatBytes(completedData.savedBytes)} ({completedData.savedPercentage}%)
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    marginTop: "14px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: "12px",
-                    color: "#d1fae5",
-                    fontWeight: 600,
-                  }}
-                >
-                  <span>
-                    Format: {completedData.originalFormat.toUpperCase()} → {completedData.optimizedFormat.toUpperCase()}
-                  </span>
-                  <span>
-                    Dimensions: {completedData.optimizedWidth} × {completedData.optimizedHeight}
-                  </span>
-                  <span>Status: OPTIMIZED (Shopify file updated)</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Standard Side-by-Side Preview (When data is available and not yet replaced or replacing) */}
-          {!loading && !replacing && data && data.success && !completedData && (
-            <div>
-              {/* Savings Summary Banner */}
-              <div
-                style={{
-                  background: "linear-gradient(135deg, #065f46 0%, #047857 100%)",
-                  borderRadius: "14px",
-                  padding: "16px 20px",
-                  color: "#ffffff",
-                  marginBottom: "20px",
-                  boxShadow: "0 10px 15px -3px rgba(6, 95, 70, 0.2)",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "12px",
-                }}
-              >
-                <div>
-                  <div
-                    style={{
                       fontSize: "11px",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.1em",
-                      color: "#a7f3d0",
-                      fontWeight: 700,
+                      fontWeight: 800,
+                      boxShadow: "0 2px 8px rgba(15, 23, 42, 0.35)",
                     }}
                   >
-                    Optimization Savings
+                    ↔
                   </div>
-                  <div style={{ fontSize: "24px", fontWeight: 800, marginTop: "2px" }}>
-                    Saved {formatBytes(data.savedBytes)}{" "}
-                    <span style={{ fontSize: "18px", color: "#6ee7b7", fontWeight: 700 }}>
-                      ({data.savedPercentage}%)
-                    </span>
-                  </div>
+                </div>
+
+                {/* Top Corner Labels */}
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "10px",
+                    left: "10px",
+                    background: "rgba(15, 23, 42, 0.82)",
+                    color: "#ffffff",
+                    padding: "4px 9px",
+                    borderRadius: "6px",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                  }}
+                >
+                  Before • {formatBytes(data.originalSize || file.fileSize)}
                 </div>
 
                 <div
                   style={{
-                    background: "rgba(255, 255, 255, 0.15)",
-                    padding: "8px 14px",
-                    borderRadius: "10px",
-                    fontSize: "12px",
+                    position: "absolute",
+                    top: "10px",
+                    right: "10px",
+                    background: "rgba(4, 120, 87, 0.9)",
+                    color: "#ffffff",
+                    padding: "4px 9px",
+                    borderRadius: "6px",
+                    fontSize: "11px",
                     fontWeight: 700,
-                    border: "1px solid rgba(255, 255, 255, 0.2)",
                   }}
                 >
-                  {data.originalFormat?.toUpperCase()} → {data.optimizedFormat?.toUpperCase()}
+                  After • {formatBytes(data.optimizedSize)}
                 </div>
               </div>
 
-              {/* Side-by-Side Comparison */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: "18px",
-                }}
-              >
-                {/* BEFORE (Original) */}
-                <div
-                  style={{
-                    background: "#ffffff",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "14px",
-                    padding: "16px",
-                    boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05)",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: "12px",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: "12px",
-                        fontWeight: 800,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.08em",
-                      }}
-                    >
-                      Before (Original)
-                    </span>
-                    <span
-                      style={{
-                        background: "#f1f5f9",
-                        color: "#475569",
-                        padding: "3px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {data.originalFormat?.toUpperCase() || file.type}
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      width: "100%",
-                      height: "200px",
-                      borderRadius: "10px",
-                      overflow: "hidden",
-                      background: "#0f172a",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      marginBottom: "14px",
-                    }}
-                  >
-                    {file.url ? (
-                      <img
-                        src={file.url}
-                        alt="Original preview"
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "100%",
-                          objectFit: "contain",
-                          display: "block",
-                        }}
-                      />
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: "12px" }}>No preview</span>
-                    )}
-                  </div>
-
-                  <div style={{ fontSize: "12px", color: "#334155", lineHeight: 1.8 }}>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>Filename:</span>{" "}
-                      <strong style={{ wordBreak: "break-all" }}>{data.originalFileName || file.name}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>Format:</span>{" "}
-                      <strong>{data.originalFormat?.toUpperCase()}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>Dimensions:</span>{" "}
-                      <strong>
-                        {data.originalWidth && data.originalHeight
-                          ? `${data.originalWidth} × ${data.originalHeight}`
-                          : file.width && file.height
-                            ? `${file.width} × ${file.height}`
-                            : "N/A"}
-                      </strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>File size:</span>{" "}
-                      <strong>{formatBytes(data.originalSize || file.fileSize)}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* AFTER (Optimized) */}
-                <div
-                  style={{
-                    background: "#ffffff",
-                    border: "2px solid #10b981",
-                    borderRadius: "14px",
-                    padding: "16px",
-                    boxShadow: "0 10px 15px -3px rgba(16, 185, 129, 0.1)",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: "12px",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: "12px",
-                        fontWeight: 800,
-                        color: "#059669",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.08em",
-                      }}
-                    >
-                      After (Optimized)
-                    </span>
-                    <span
-                      style={{
-                        background: "#d1fae5",
-                        color: "#065f46",
-                        padding: "3px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: 800,
-                      }}
-                    >
-                      {data.optimizedFormat?.toUpperCase()}
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      width: "100%",
-                      height: "200px",
-                      borderRadius: "10px",
-                      overflow: "hidden",
-                      background: "#0f172a",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      marginBottom: "14px",
-                    }}
-                  >
-                    {data.optimizedDataUrl ? (
-                      <img
-                        src={data.optimizedDataUrl}
-                        alt="Optimized preview"
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "100%",
-                          objectFit: "contain",
-                          display: "block",
-                        }}
-                      />
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: "12px" }}>Generated WebP</span>
-                    )}
-                  </div>
-
-                  <div style={{ fontSize: "12px", color: "#334155", lineHeight: 1.8 }}>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>Filename:</span>{" "}
-                      <strong style={{ wordBreak: "break-all", color: "#047857" }}>
-                        {data.optimizedFileName}
-                      </strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>Format:</span>{" "}
-                      <strong>{data.optimizedFormat?.toUpperCase()}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>Dimensions:</span>{" "}
-                      <strong>
-                        {data.optimizedWidth} × {data.optimizedHeight}
-                      </strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", fontWeight: 600 }}>File size:</span>{" "}
-                      <strong style={{ color: "#047857" }}>{formatBytes(data.optimizedSize)}</strong>
-                    </div>
-                  </div>
-                </div>
+              {/* Accessible Range Scrubber */}
+              <div style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "12px" }}>
+                <label htmlFor="preview-split-slider" style={{ fontSize: "12px", fontWeight: 700, color: "#475569", whiteSpace: "nowrap" }}>
+                  Split Position
+                </label>
+                <input
+                  id="preview-split-slider"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={sliderPosition}
+                  onChange={(e) => setSliderPosition(Number(e.target.value))}
+                  style={{ width: "100%", accentColor: "#4f46e5", cursor: "ew-resize" }}
+                />
+                <span style={{ fontSize: "12px", fontWeight: 700, color: "#0f172a", minWidth: "36px", textAlign: "right" }}>
+                  {sliderPosition}%
+                </span>
               </div>
             </div>
-          )}
-        </div>
-
-        {/* Footer Actions */}
-        <div
-          style={{
-            padding: "16px 24px",
-            borderTop: "1px solid #e2e8f0",
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: "12px",
-            background: "#ffffff",
-            borderRadius: "0 0 20px 20px",
-          }}
-        >
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={replacing}
-            style={{
-              padding: "10px 18px",
-              borderRadius: "8px",
-              border: "1px solid #cbd5e1",
-              background: "#ffffff",
-              color: "#334155",
-              fontSize: "13px",
-              fontWeight: 700,
-              cursor: replacing ? "not-allowed" : "pointer",
-            }}
-          >
-            {completedData ? "Close" : "Cancel"}
-          </button>
-
-          {!loading && !completedData && data && data.success && (
-            <button
-              type="button"
-              onClick={handleOptimizeAndReplace}
-              disabled={replacing}
+          ) : (
+            /* Responsive Side-by-Side Comparison */
+            <div
               style={{
-                padding: "10px 22px",
-                borderRadius: "8px",
-                border: "none",
-                background: replacing ? "#94a3b8" : "#047857",
-                color: "#ffffff",
-                fontSize: "13px",
-                fontWeight: 700,
-                cursor: replacing ? "not-allowed" : "pointer",
-                boxShadow: "0 4px 6px -1px rgba(4, 120, 87, 0.2)",
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                gap: "16px",
               }}
             >
-              <span>⚡</span> {replacing ? replaceStep : "Optimize & Replace"}
-            </button>
+              {/* BEFORE */}
+              <div
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "14px",
+                  padding: "16px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 800, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+                    Before (Original)
+                  </span>
+                  <span style={{ background: "#f1f5f9", color: "#475569", padding: "3px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700 }}>
+                    {data.originalFormat?.toUpperCase() || file.type}
+                  </span>
+                </div>
+
+                <div
+                  className="s-checkerboard"
+                  style={{
+                    width: "100%",
+                    height: "200px",
+                    borderRadius: "10px",
+                    overflow: "hidden",
+                    border: "1px solid #e2e8f0",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    marginBottom: "14px",
+                  }}
+                >
+                  {file.url ? (
+                    <img src={file.url} alt="Original preview" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+                  ) : (
+                    <span style={{ color: "#64748b", fontSize: "12px" }}>No preview</span>
+                  )}
+                </div>
+
+                <div style={{ fontSize: "12px", color: "#334155", lineHeight: 1.75 }}>
+                  <div><span style={{ color: "#64748b" }}>File:</span> <strong style={{ wordBreak: "break-all" }}>{data.originalFileName || file.name}</strong></div>
+                  <div><span style={{ color: "#64748b" }}>Dimensions:</span> <strong>{data.originalWidth || file.width || "?"} × {data.originalHeight || file.height || "?"}</strong></div>
+                  <div><span style={{ color: "#64748b" }}>File size:</span> <strong>{formatBytes(data.originalSize || file.fileSize)}</strong></div>
+                </div>
+              </div>
+
+              {/* AFTER */}
+              <div
+                style={{
+                  background: "#ffffff",
+                  border: "2px solid #10b981",
+                  borderRadius: "14px",
+                  padding: "16px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 800, color: "#047857", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+                    After (Optimized)
+                  </span>
+                  <span style={{ background: "#dcfce7", color: "#15803d", padding: "3px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
+                    {data.optimizedFormat?.toUpperCase()}
+                  </span>
+                </div>
+
+                <div
+                  className="s-checkerboard"
+                  style={{
+                    width: "100%",
+                    height: "200px",
+                    borderRadius: "10px",
+                    overflow: "hidden",
+                    border: "1px solid #bbf7d0",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    marginBottom: "14px",
+                  }}
+                >
+                  {data.optimizedDataUrl ? (
+                    <img src={data.optimizedDataUrl} alt="Optimized preview" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+                  ) : (
+                    <span style={{ color: "#64748b", fontSize: "12px" }}>No preview available</span>
+                  )}
+                </div>
+
+                <div style={{ fontSize: "12px", color: "#334155", lineHeight: 1.75 }}>
+                  <div><span style={{ color: "#64748b" }}>File:</span> <strong style={{ wordBreak: "break-all", color: "#15803d" }}>{data.optimizedFileName}</strong></div>
+                  <div><span style={{ color: "#64748b" }}>Dimensions:</span> <strong>{data.optimizedWidth} × {data.optimizedHeight}</strong></div>
+                  <div><span style={{ color: "#64748b" }}>File size:</span> <strong style={{ color: "#15803d" }}>{formatBytes(data.optimizedSize)}</strong></div>
+                </div>
+              </div>
+            </div>
           )}
+
+          {/* Honest Quality Inspection Note */}
+          <div style={{ fontSize: "11px", color: "#64748b", textAlign: "center" }}>
+            Preview generated at {quality}% quality. Visually inspect edges and text details before replacing your live Shopify file.
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 };

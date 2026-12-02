@@ -2,9 +2,21 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getStoreSettings } from "../services/settings.server";
-import { triggerOptimizationQueue, getQueueStats } from "../services/queue.server";
+import {
+  canUseAutomaticOptimization,
+  canUseFormat,
+  getMonthlyUsage,
+  withShopQuotaLock,
+} from "../services/billing.server";
+import { shouldSkipWebhookImageUpdate } from "../services/productWebhook.server";
+import { getQueueStats } from "../services/queue.server";
 import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
 import { sanitizeErrorMessage } from "../utils/security.server";
+import { secureJsonResponse } from "../utils/securityHeaders.server";
+import {
+  fetchStoreFilesPaginated,
+  fetchStoreProductsPaginated,
+} from "../services/shopifyCatalog.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   try {
@@ -21,10 +33,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
 
     const stats = await getQueueStats(shopDomain);
-
-    if (stats.pending > 0) {
-      triggerOptimizationQueue(shopDomain);
-    }
 
     const optimizations = await prisma.imageOptimization.findMany({
       where: { shop: shopDomain },
@@ -51,9 +59,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       };
     }
 
-    return Response.json({ success: true, queueStats: stats, optimizationsMap });
+    return secureJsonResponse({ success: true, queueStats: stats, optimizationsMap }, { status: 200 }, shopDomain);
   } catch {
-    return Response.json(
+    return secureJsonResponse(
       { success: false, code: "SHOPIFY_AUTH_ERROR", error: "Authentication failed." },
       { status: 401 }
     );
@@ -62,7 +70,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   if (request.method.toUpperCase() !== "POST") {
-    return Response.json(
+    return secureJsonResponse(
       { success: false, error: "Method not allowed. Use POST." },
       { status: 405 }
     );
@@ -77,7 +85,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   } catch (authErr: unknown) {
     const message = authErr instanceof Error ? authErr.message : "Shopify authentication expired or invalid.";
     console.error("[SyncProductsAPI] Auth failed:", message);
-    return Response.json(
+    return secureJsonResponse(
       {
         success: false,
         code: "SHOPIFY_AUTH_ERROR",
@@ -108,7 +116,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     body = {};
   }
 
-  const forceQueue = Boolean(body?.forceQueue ?? true);
+  const forceQueue = body?.forceQueue === true || body?.forceQueue === "true";
+  const initialProductCursor =
+    typeof body?.productCursor === "string" && body.productCursor.trim().length > 0
+      ? body.productCursor.trim()
+      : null;
+  const initialFilesCursor =
+    typeof body?.filesCursor === "string" && body.filesCursor.trim().length > 0
+      ? body.filesCursor.trim()
+      : null;
+  const parsedProductPages = Number(body?.maxProductPages);
+  const maxProductPages =
+    Number.isFinite(parsedProductPages) && parsedProductPages >= 1
+      ? Math.min(25, Math.floor(parsedProductPages))
+      : 20;
+  const parsedFilePages = Number(body?.maxFilePages);
+  const maxFilePages =
+    Number.isFinite(parsedFilePages) && parsedFilePages >= 1
+      ? Math.min(20, Math.floor(parsedFilePages))
+      : 10;
 
   try {
     // 1. Get or create shop record and settings
@@ -120,156 +146,114 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     });
 
     const storeSettings = await getStoreSettings(shopDomain);
-    const shouldQueue = forceQueue || Boolean(storeSettings.autoOptimize);
+    const autoOptAllowed =
+      !forceQueue && storeSettings.autoOptimize
+        ? await canUseAutomaticOptimization(shopDomain)
+        : false;
+    const shouldQueue = forceQueue || (Boolean(storeSettings.autoOptimize) && autoOptAllowed);
+    const avifAllowed =
+      storeSettings.outputFormat === "avif"
+        ? await canUseFormat(shopDomain, "avif")
+        : true;
+    const targetFormat =
+      storeSettings.outputFormat === "avif" && avifAllowed
+        ? "avif"
+        : storeSettings.outputFormat === "original"
+          ? "original"
+          : "webp";
+    const initialUsage = shouldQueue ? await getMonthlyUsage(shopDomain) : null;
+    let quotaExhausted = Boolean(initialUsage && initialUsage.remaining <= 0);
 
-    // 2. Fetch all products with their media from Shopify Admin GraphQL
-    let hasNextPage = true;
-    let endCursor: string | null = null;
     let totalProductsSynced = 0;
     let totalImagesSynced = 0;
     let totalJobsQueued = 0;
+    const warnings: string[] = [];
+    const failedItems: Array<{ id: string; stage: "products" | "product" | "files" | "file"; message: string }> = [];
 
-    while (hasNextPage) {
-      const response = await admin.graphql(
-        `#graphql
-          query getStoreProductsWithMedia($first: Int!, $after: String) {
-            products(first: $first, after: $after) {
-              pageInfo {
-                hasNextPage
-                endCursor
-              }
-              nodes {
-                id
-                title
-                handle
-                status
-                vendor
-                productType
-                images(first: 50) {
-                  nodes {
-                    id
-                    url
-                    width
-                    height
-                    altText
-                  }
-                }
-                media(first: 50) {
-                  nodes {
-                    id
-                    ... on MediaImage {
-                      id
-                      image {
-                        id
-                        url
-                        width
-                        height
-                        altText
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        `,
-        {
-          variables: {
-            first: 25,
-            after: endCursor,
+    // 2. Paginate Shopify products (including nested >50 image/media continuation)
+    const productsResult = await fetchStoreProductsPaginated(admin, shopDomain, {
+      pageSize: 25,
+      maxPages: maxProductPages,
+      maxItems: 500,
+      initialCursor: initialProductCursor,
+      interPageDelayMs: 75,
+      signal: request.signal,
+      includeNestedContinuation: true,
+    });
+
+    const isProductsThrottled =
+      productsResult.errorCode === "THROTTLED" ||
+      productsResult.errorCode === "HTTP_429" ||
+      productsResult.errorCode === "SHOP_COOLDOWN";
+
+    if (productsResult.pagesFetched === 0 && productsResult.error) {
+      if (isProductsThrottled) {
+        const retryAfterSec = Math.max(1, Math.ceil((productsResult.retryAfterMs || 5000) / 1000));
+        return secureJsonResponse(
+          {
+            success: false,
+            status: "failed",
+            code: "SHOPIFY_THROTTLED",
+            retryAfterSeconds: retryAfterSec,
+            error: `Shopify API rate limit reached while syncing products. Please wait ${retryAfterSec}s before retrying.`,
           },
-        }
+          {
+            status: 429,
+            headers: { "Retry-After": String(retryAfterSec) },
+          },
+          shopDomain
+        );
+      }
+      return secureJsonResponse(
+        {
+          success: false,
+          status: "failed",
+          code: "SHOPIFY_SYNC_FAILED",
+          error: sanitizeErrorMessage(productsResult.error, "Failed to fetch products from Shopify."),
+        },
+        { status: 502 },
+        shopDomain
       );
+    }
 
-      interface MediaNodeItem {
-        id: string;
-        image?: {
-          id?: string;
-          url?: string;
-          width?: number | null;
-          height?: number | null;
-          altText?: string | null;
-        } | null;
-      }
-      interface ImageNodeItem {
-        id: string;
-        url: string;
-        width?: number | null;
-        height?: number | null;
-        altText?: string | null;
-      }
-      interface ProductsGraphQLResponse {
-        data?: {
-          products?: {
-            pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
-            nodes?: Array<{
-              id: string;
-              title: string;
-              handle?: string;
-              status?: string;
-              vendor?: string;
-              productType?: string;
-              media?: { nodes?: MediaNodeItem[] };
-              images?: { nodes?: ImageNodeItem[] };
-            }>;
-          };
-        };
-      }
-      const json = (await response.json()) as ProductsGraphQLResponse;
-      const productsData = json?.data?.products;
-      const productNodes = productsData?.nodes || [];
+    if (productsResult.error) {
+      const safeMsg = sanitizeErrorMessage(
+        productsResult.error,
+        "Product pagination stopped early due to a Shopify API error."
+      );
+      warnings.push(safeMsg);
+      failedItems.push({ id: "products_page", stage: "products", message: safeMsg });
+    }
 
-      for (const prod of productNodes) {
+    // Batch-preload existing Image rows across fetched products (eliminates N+1 findUnique)
+    const allProductImageIds = Array.from(
+      new Set(
+        productsResult.items.flatMap((prod) =>
+          prod.resolvedImages.map((img) => img.shopifyImageId).filter(Boolean)
+        )
+      )
+    );
+    const existingProductImagesByShopifyId = new Map<
+      string,
+      Awaited<ReturnType<typeof prisma.image.findMany>>[number]
+    >();
+    for (let i = 0; i < allProductImageIds.length; i += 500) {
+      const idChunk = allProductImageIds.slice(i, i + 500);
+      const existingRows = await prisma.image.findMany({
+        where: {
+          shopId: shopRecord.id,
+          shopifyImageId: { in: idChunk },
+        },
+      });
+      for (const row of existingRows) {
+        existingProductImagesByShopifyId.set(row.shopifyImageId, row);
+      }
+    }
+
+    for (const prod of productsResult.items) {
+      try {
         totalProductsSynced++;
-
-        // Map media images
-        const mediaNodes = prod.media?.nodes || [];
-        const imageNodes = prod.images?.nodes || [];
-
-        // Build list of image candidates with both mediaId and imageId
-        const detectedMap = new Map<string, {
-          shopifyImageId: string;
-          shopifyMediaId?: string;
-          imageUrl: string;
-          width?: number | null;
-          height?: number | null;
-          altText?: string | null;
-        }>();
-
-        // 1. Media nodes (contain the real MediaImage GID)
-        for (const m of mediaNodes) {
-          if (m.id && m.image?.url) {
-            const imgId = m.image.id || m.id;
-            detectedMap.set(imgId, {
-              shopifyImageId: imgId,
-              shopifyMediaId: m.id,
-              imageUrl: m.image.url,
-              width: m.image.width,
-              height: m.image.height,
-              altText: m.image.altText,
-            });
-          }
-        }
-
-        // 2. Fallback to product.images if not present in media
-        for (const img of imageNodes) {
-          if (img.id && img.url && !detectedMap.has(img.id)) {
-            // Check if any media node matches this image's URL
-            const matchedMedia = mediaNodes.find(
-              (m: MediaNodeItem) => m.image?.url?.split("?")[0] === img.url?.split("?")[0]
-            );
-            detectedMap.set(img.id, {
-              shopifyImageId: img.id,
-              shopifyMediaId: matchedMedia?.id,
-              imageUrl: img.url,
-              width: img.width,
-              height: img.height,
-              altText: img.altText,
-            });
-          }
-        }
-
-        const imagesList = Array.from(detectedMap.values());
+        const imagesList = prod.resolvedImages;
 
         // Upsert Product record
         const productRecord = await prisma.product.upsert({
@@ -301,20 +285,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           },
         });
 
-        // Upsert Image records and queue optimization jobs if needed
         for (const item of imagesList) {
           totalImagesSynced++;
 
-          const existingImage = await prisma.image.findUnique({
-            where: {
-              shopId_shopifyImageId: {
-                shopId: shopRecord.id,
-                shopifyImageId: item.shopifyImageId,
-              },
-            },
-          });
-
+          const existingImage = existingProductImagesByShopifyId.get(item.shopifyImageId);
           let imageRecord;
+          let shouldSkipDueToEcho = false;
 
           if (!existingImage) {
             imageRecord = await prisma.image.create({
@@ -329,39 +305,53 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                 status: "PENDING",
               },
             });
+            existingProductImagesByShopifyId.set(item.shopifyImageId, imageRecord);
           } else {
+            const echoCheck = shouldSkipWebhookImageUpdate(
+              existingImage,
+              item.imageUrl,
+              item.shopifyMediaId
+            );
+            shouldSkipDueToEcho = echoCheck.skip;
+
             imageRecord = await prisma.image.update({
               where: { id: existingImage.id },
               data: {
                 shopifyMediaId: item.shopifyMediaId || existingImage.shopifyMediaId,
-                originalUrl: item.imageUrl,
-                originalWidth: item.width || existingImage.originalWidth,
-                originalHeight: item.height || existingImage.originalHeight,
+                // P0-04: Never overwrite originalUrl once captured
+                ...(!existingImage.originalUrl ? { originalUrl: item.imageUrl } : {}),
+                originalWidth: existingImage.originalWidth || item.width || null,
+                originalHeight: existingImage.originalHeight || item.height || null,
               },
             });
+            existingProductImagesByShopifyId.set(item.shopifyImageId, imageRecord);
           }
 
-          if (shouldQueue) {
-            // Check if already truly optimized
+          if (shouldQueue && !quotaExhausted && !shouldSkipDueToEcho) {
             const isTrulyOptimized =
               imageRecord.status === "OPTIMIZED" &&
               imageRecord.optimizedUrl &&
               imageRecord.optimizedUrl !== imageRecord.originalUrl;
 
             if (!isTrulyOptimized) {
-              // Check if active job exists
-              const activeJob = await prisma.optimizationJob.findFirst({
-                where: {
-                  shopId: shopRecord.id,
-                  imageId: imageRecord.id,
-                  status: { in: ["PENDING", "PROCESSING"] },
-                },
-              });
+              const lockResult = await withShopQuotaLock(shopDomain, async (tx) => {
+                const liveUsage = await getMonthlyUsage(shopDomain, tx);
+                if (liveUsage.remaining <= 0) {
+                  return { queued: false, quotaExhausted: true };
+                }
 
-              if (!activeJob) {
-                const targetFormat = storeSettings.outputFormat === "avif" ? "avif" : "webp";
+                const activeJob = await tx.optimizationJob.findFirst({
+                  where: {
+                    shopId: shopRecord.id,
+                    imageId: imageRecord.id,
+                    status: { in: ["PENDING", "PROCESSING"] },
+                  },
+                });
+                if (activeJob) {
+                  return { queued: false, quotaExhausted: false };
+                }
 
-                await prisma.optimizationJob.create({
+                await tx.optimizationJob.create({
                   data: {
                     shopId: shopRecord.id,
                     productId: productRecord.id,
@@ -372,200 +362,276 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                   },
                 });
 
-                // Reset image status to PENDING
-                await prisma.image.update({
+                await tx.image.update({
                   where: { id: imageRecord.id },
-                  data: { status: "PENDING", optimizedUrl: null },
+                  data: { status: "PENDING" },
                 });
 
+                return { queued: true, quotaExhausted: false };
+              });
+
+              if (lockResult.quotaExhausted) {
+                quotaExhausted = true;
+              } else if (lockResult.queued) {
                 totalJobsQueued++;
               }
             }
           }
         }
+      } catch (prodErr: unknown) {
+        const msg = sanitizeErrorMessage(
+          prodErr instanceof Error ? prodErr.message : "Product sync error",
+          "Product sync failed."
+        );
+        warnings.push(`Product ${prod.id}: ${msg}`);
+        failedItems.push({ id: prod.id, stage: "product", message: msg });
       }
-
-      hasNextPage = Boolean(productsData?.pageInfo?.hasNextPage);
-      endCursor = productsData?.pageInfo?.endCursor || null;
     }
 
-    // 3. Fetch all Shopify files (Content > Files) to include standalone media files
-    try {
-      let filesHasNextPage = true;
-      let filesEndCursor: string | null = null;
+    // 3. Also sync Content > Files (MediaImages) cleanly with cursor pagination and retry
+    let filesHasMore = Boolean(initialFilesCursor);
+    let nextFilesCursor: string | null = initialFilesCursor;
 
-      const storeFilesProduct = await prisma.product.upsert({
-        where: {
-          shopId_shopifyProductId: {
-            shopId: shopRecord.id,
-            shopifyProductId: "gid://shopify/StoreFiles",
-          },
-        },
-        create: {
-          shopId: shopRecord.id,
-          shopifyProductId: "gid://shopify/StoreFiles",
-          title: "Store Content Files",
-          status: "active",
-        },
-        update: {},
+    if (!isProductsThrottled && !request.signal.aborted) {
+      const filesResult = await fetchStoreFilesPaginated(admin, shopDomain, {
+        pageSize: 50,
+        maxPages: maxFilePages,
+        maxItems: 500,
+        initialCursor: initialFilesCursor,
+        interPageDelayMs: 75,
+        signal: request.signal,
+        queryFilter: "media_type:IMAGE",
       });
 
-      while (filesHasNextPage) {
-        const filesResponse = await admin.graphql(
-          `#graphql
-            query getStoreFilesForSync($first: Int!, $after: String) {
-              files(first: $first, after: $after) {
-                pageInfo {
-                  hasNextPage
-                  endCursor
-                }
-                edges {
-                  node {
-                    id
-                    createdAt
-                    alt
-                    fileStatus
-                    ... on MediaImage {
-                      image {
-                        url
-                        width
-                        height
-                      }
-                      originalSource {
-                        fileSize
-                      }
-                    }
-                  }
-                }
+      filesHasMore = filesResult.hasMore;
+      nextFilesCursor = filesResult.hasMore ? filesResult.nextCursor : null;
+
+      if (filesResult.error) {
+        const safeFileErr = sanitizeErrorMessage(
+          filesResult.error,
+          "Content > Files sync stopped early due to a Shopify API error."
+        );
+        warnings.push(safeFileErr);
+        failedItems.push({ id: "files_page", stage: "files", message: safeFileErr });
+      }
+
+      if (filesResult.items.length > 0) {
+        const storeFilesProduct = await prisma.product.upsert({
+          where: {
+            shopId_shopifyProductId: {
+              shopId: shopRecord.id,
+              shopifyProductId: "gid://shopify/StoreFiles",
+            },
+          },
+          create: {
+            shopId: shopRecord.id,
+            shopifyProductId: "gid://shopify/StoreFiles",
+            title: "Store Content Files",
+            status: "active",
+          },
+          update: {},
+        });
+
+        const validFileNodes = filesResult.items.filter(
+          (node) => Boolean(node?.id && node.image?.url)
+        );
+        const fileNodeIds = validFileNodes.map((n) => n.id);
+
+        // Batch-preload ImageOptimization and Image rows for all fetched Content > Files
+        const existingOptByFileId = new Map<
+          string,
+          Awaited<ReturnType<typeof prisma.imageOptimization.findMany>>[number]
+        >();
+        const existingFileImagesByKey = new Map<
+          string,
+          Awaited<ReturnType<typeof prisma.image.findMany>>[number]
+        >();
+
+        if (shouldQueue && !quotaExhausted && fileNodeIds.length > 0) {
+          for (let i = 0; i < fileNodeIds.length; i += 500) {
+            const idChunk = fileNodeIds.slice(i, i + 500);
+            const [optRows, imgRows] = await Promise.all([
+              prisma.imageOptimization.findMany({
+                where: { shop: shopDomain, fileId: { in: idChunk } },
+              }),
+              prisma.image.findMany({
+                where: {
+                  shopId: shopRecord.id,
+                  OR: [{ shopifyImageId: { in: idChunk } }, { shopifyMediaId: { in: idChunk } }],
+                },
+              }),
+            ]);
+            for (const o of optRows) existingOptByFileId.set(o.fileId, o);
+            for (const row of imgRows) {
+              existingFileImagesByKey.set(row.shopifyImageId, row);
+              if (row.shopifyMediaId) {
+                existingFileImagesByKey.set(row.shopifyMediaId, row);
               }
             }
-          `,
-          {
-            variables: {
-              first: 50,
-              after: filesEndCursor,
-            },
           }
-        );
-
-        interface FilesGraphQLResponse {
-          data?: {
-            files?: {
-              pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
-              edges?: Array<{
-                node?: {
-                  id?: string;
-                  image?: {
-                    url?: string;
-                    width?: number | null;
-                    height?: number | null;
-                  } | null;
-                };
-              }>;
-            };
-          };
         }
-        const filesJson = (await filesResponse.json()) as FilesGraphQLResponse;
-        const fileEdges = filesJson?.data?.files?.edges || [];
 
-        for (const edge of fileEdges) {
-          const node = edge?.node;
-          if (!node || !node.id || !node.image?.url) continue;
-
+        for (const node of validFileNodes) {
           totalImagesSynced++;
+          if (!shouldQueue || quotaExhausted) continue;
 
-          // Check if already in imageOptimization
-          const existingOpt = await prisma.imageOptimization.findUnique({
-            where: {
-              shop_fileId: {
-                shop: shopDomain,
-                fileId: node.id,
-              },
-            },
-          });
+          try {
+            const existingOpt = existingOptByFileId.get(node.id);
+            const isAlreadyOptimized =
+              existingOpt &&
+              (existingOpt.status === "COMPLETED" || existingOpt.status === "SKIPPED") &&
+              (existingOpt.status === "SKIPPED" ||
+                (existingOpt.optimizedUrl && existingOpt.optimizedUrl !== existingOpt.originalUrl));
 
-          const isAlreadyOptimized =
-            existingOpt &&
-            existingOpt.status === "COMPLETED" &&
-            existingOpt.optimizedUrl &&
-            existingOpt.optimizedUrl !== existingOpt.originalUrl;
+            if (isAlreadyOptimized) {
+              continue;
+            }
 
-          if (shouldQueue && !isAlreadyOptimized) {
-            const existingImg = await prisma.image.upsert({
-              where: {
-                shopId_shopifyImageId: {
+            const existingByMediaOrId = existingFileImagesByKey.get(node.id);
+            if (existingByMediaOrId) {
+              const echoCheck = shouldSkipWebhookImageUpdate(
+                existingByMediaOrId,
+                node.image!.url!,
+                node.id
+              );
+              if (echoCheck.skip) {
+                continue;
+              }
+            }
+
+            const existingImg = existingByMediaOrId
+              ? await prisma.image.update({
+                  where: { id: existingByMediaOrId.id },
+                  data: {
+                    // P0-04: Preserve originalUrl on existing Image record
+                    ...(!existingByMediaOrId.originalUrl ? { originalUrl: node.image!.url! } : {}),
+                    shopifyMediaId: existingByMediaOrId.shopifyMediaId || node.id,
+                  },
+                })
+              : await prisma.image.create({
+                  data: {
+                    shopId: shopRecord.id,
+                    productId: storeFilesProduct.id,
+                    shopifyImageId: node.id,
+                    shopifyMediaId: node.id,
+                    originalUrl: node.image!.url!,
+                    originalWidth: node.image?.width || null,
+                    originalHeight: node.image?.height || null,
+                    status: "PENDING",
+                  },
+                });
+            existingFileImagesByKey.set(node.id, existingImg);
+
+            const lockResult = await withShopQuotaLock(shopDomain, async (tx) => {
+              const liveUsage = await getMonthlyUsage(shopDomain, tx);
+              if (liveUsage.remaining <= 0) {
+                return { queued: false, quotaExhausted: true };
+              }
+
+              const activeJob = await tx.optimizationJob.findFirst({
+                where: {
                   shopId: shopRecord.id,
-                  shopifyImageId: node.id,
+                  imageId: existingImg.id,
+                  status: { in: ["PENDING", "PROCESSING"] },
                 },
-              },
-              create: {
-                shopId: shopRecord.id,
-                productId: storeFilesProduct.id,
-                shopifyImageId: node.id,
-                shopifyMediaId: node.id,
-                originalUrl: node.image.url,
-                originalWidth: node.image.width || null,
-                originalHeight: node.image.height || null,
-                status: "PENDING",
-              },
-              update: {
-                originalUrl: node.image.url,
-                shopifyMediaId: node.id,
-              },
-            });
+              });
+              if (activeJob) {
+                return { queued: false, quotaExhausted: false };
+              }
 
-            const activeJob = await prisma.optimizationJob.findFirst({
-              where: {
-                shopId: shopRecord.id,
-                imageId: existingImg.id,
-                status: { in: ["PENDING", "PROCESSING"] },
-              },
-            });
-
-            if (!activeJob) {
-              await prisma.optimizationJob.create({
+              await tx.optimizationJob.create({
                 data: {
                   shopId: shopRecord.id,
-                  productId: storeFilesProduct.id,
+                  productId: existingImg.productId,
                   imageId: existingImg.id,
                   status: "PENDING",
-                  targetFormat: storeSettings.outputFormat === "avif" ? "avif" : "webp",
+                  targetFormat,
                   quality: storeSettings.quality || 80,
                 },
               });
+              await tx.image.update({
+                where: { id: existingImg.id },
+                data: { status: "PENDING" },
+              });
+              return { queued: true, quotaExhausted: false };
+            });
+
+            if (lockResult.quotaExhausted) {
+              quotaExhausted = true;
+            } else if (lockResult.queued) {
               totalJobsQueued++;
             }
+          } catch (fileErr: unknown) {
+            const msg = sanitizeErrorMessage(
+              fileErr instanceof Error ? fileErr.message : "File sync error",
+              "File sync failed."
+            );
+            warnings.push(`File ${node.id}: ${msg}`);
+            failedItems.push({ id: node.id, stage: "file", message: msg });
           }
         }
-
-        filesHasNextPage = Boolean(filesJson?.data?.files?.pageInfo?.hasNextPage);
-        filesEndCursor = filesJson?.data?.files?.pageInfo?.endCursor || null;
       }
-    } catch (filesErr) {
-      console.warn("[SyncProductsAPI] Files scan error (non-fatal):", filesErr);
     }
 
     if (totalJobsQueued > 0) {
-      console.log(`[SyncProductsAPI] Queued ${totalJobsQueued} jobs. Triggering queue processing...`);
-      triggerOptimizationQueue(shopDomain);
+      console.log(`[SyncProductsAPI] Persisted ${totalJobsQueued} durable jobs in PostgreSQL for background worker.`);
+    }
+
+    const hasMore = Boolean(productsResult.hasMore || filesHasMore);
+    const hasPartialError = failedItems.length > 0 || warnings.length > 0;
+    const syncStatus: "completed" | "partial" =
+      hasPartialError || hasMore ? "partial" : "completed";
+
+    if (hasMore && !productsResult.error && !warnings.length) {
+      warnings.push(
+        "Sync reached the per-request page batch limit; trigger sync again with resumeCursors to continue remaining items."
+      );
     }
 
     const updatedStats = await getQueueStats(shopDomain);
 
-    return Response.json({
-      success: true,
-      message: `Successfully synced ${totalProductsSynced} products and ${totalImagesSynced} images. ${totalJobsQueued} optimization jobs queued.`,
-      productsSynced: totalProductsSynced,
-      imagesSynced: totalImagesSynced,
-      jobsQueued: totalJobsQueued,
-      queueStats: updatedStats,
-    });
+    let summaryMessage = `Synced ${totalProductsSynced} products and ${totalImagesSynced} images. ${totalJobsQueued} optimization jobs queued.`;
+    if (quotaExhausted) {
+      summaryMessage = `Synced ${totalProductsSynced} products and ${totalImagesSynced} images. ${totalJobsQueued} optimization jobs queued (monthly plan quota reached).`;
+    } else if (syncStatus === "partial") {
+      summaryMessage = `Partially synced ${totalProductsSynced} products and ${totalImagesSynced} images (${totalJobsQueued} queued). ${warnings[0] || "Additional pages remain."}`;
+    }
+
+    return secureJsonResponse(
+      {
+        success: true,
+        status: syncStatus,
+        partialFailure: failedItems.length > 0,
+        truncated: hasMore,
+        message: summaryMessage,
+        productsSynced: totalProductsSynced,
+        imagesSynced: totalImagesSynced,
+        jobsQueued: totalJobsQueued,
+        quotaExhausted,
+        resumeCursors: {
+          productCursor: productsResult.hasMore ? productsResult.nextCursor : null,
+          filesCursor: filesHasMore ? nextFilesCursor : null,
+          hasMoreProducts: productsResult.hasMore,
+          hasMoreFiles: filesHasMore,
+        },
+        warnings,
+        failedItems,
+        queueStats: updatedStats,
+      },
+      { status: 200 },
+      shopDomain
+    );
   } catch (err: unknown) {
     const rawError = err instanceof Error ? err.message : "Failed to synchronize store products.";
     console.error("[SyncProductsAPI] Sync failed:", rawError);
-    return Response.json(
-      { success: false, error: sanitizeErrorMessage(rawError, "Failed to synchronize store products.") },
-      { status: 500 }
+    return secureJsonResponse(
+      {
+        success: false,
+        status: "failed",
+        error: sanitizeErrorMessage(rawError, "Failed to synchronize store products."),
+      },
+      { status: 500 },
+      shopDomain
     );
   }
 };

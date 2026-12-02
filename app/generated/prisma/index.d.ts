@@ -63,6 +63,11 @@ export type ImageAltTextHistory = $Result.DefaultSelection<Prisma.$ImageAltTextH
  * 
  */
 export type Subscription = $Result.DefaultSelection<Prisma.$SubscriptionPayload>
+/**
+ * Model BillingEvent
+ * 
+ */
+export type BillingEvent = $Result.DefaultSelection<Prisma.$BillingEventPayload>
 
 /**
  * Enums
@@ -360,6 +365,16 @@ export class PrismaClient<
     * ```
     */
   get subscription(): Prisma.SubscriptionDelegate<ExtArgs, ClientOptions>;
+
+  /**
+   * `prisma.billingEvent`: Exposes CRUD operations for the **BillingEvent** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more BillingEvents
+    * const billingEvents = await prisma.billingEvent.findMany()
+    * ```
+    */
+  get billingEvent(): Prisma.BillingEventDelegate<ExtArgs, ClientOptions>;
 }
 
 export namespace Prisma {
@@ -810,7 +825,8 @@ export namespace Prisma {
     ImageOptimization: 'ImageOptimization',
     OptimizationSettings: 'OptimizationSettings',
     ImageAltTextHistory: 'ImageAltTextHistory',
-    Subscription: 'Subscription'
+    Subscription: 'Subscription',
+    BillingEvent: 'BillingEvent'
   };
 
   export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -829,7 +845,7 @@ export namespace Prisma {
       omit: GlobalOmitOptions
     }
     meta: {
-      modelProps: "session" | "shop" | "product" | "image" | "optimizationJob" | "shopSettings" | "imageOptimization" | "optimizationSettings" | "imageAltTextHistory" | "subscription"
+      modelProps: "session" | "shop" | "product" | "image" | "optimizationJob" | "shopSettings" | "imageOptimization" | "optimizationSettings" | "imageAltTextHistory" | "subscription" | "billingEvent"
       txIsolationLevel: Prisma.TransactionIsolationLevel
     }
     model: {
@@ -1573,6 +1589,80 @@ export namespace Prisma {
           }
         }
       }
+      BillingEvent: {
+        payload: Prisma.$BillingEventPayload<ExtArgs>
+        fields: Prisma.BillingEventFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.BillingEventFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.BillingEventFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>
+          }
+          findFirst: {
+            args: Prisma.BillingEventFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.BillingEventFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>
+          }
+          findMany: {
+            args: Prisma.BillingEventFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>[]
+          }
+          create: {
+            args: Prisma.BillingEventCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>
+          }
+          createMany: {
+            args: Prisma.BillingEventCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.BillingEventCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>[]
+          }
+          delete: {
+            args: Prisma.BillingEventDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>
+          }
+          update: {
+            args: Prisma.BillingEventUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>
+          }
+          deleteMany: {
+            args: Prisma.BillingEventDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.BillingEventUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.BillingEventUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>[]
+          }
+          upsert: {
+            args: Prisma.BillingEventUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$BillingEventPayload>
+          }
+          aggregate: {
+            args: Prisma.BillingEventAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateBillingEvent>
+          }
+          groupBy: {
+            args: Prisma.BillingEventGroupByArgs<ExtArgs>
+            result: $Utils.Optional<BillingEventGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.BillingEventCountArgs<ExtArgs>
+            result: $Utils.Optional<BillingEventCountAggregateOutputType> | number
+          }
+        }
+      }
     }
   } & {
     other: {
@@ -1679,6 +1769,7 @@ export namespace Prisma {
     optimizationSettings?: OptimizationSettingsOmit
     imageAltTextHistory?: ImageAltTextHistoryOmit
     subscription?: SubscriptionOmit
+    billingEvent?: BillingEventOmit
   }
 
   /* Types for Logging */
@@ -1762,12 +1853,14 @@ export namespace Prisma {
     images: number
     optimizationJobs: number
     products: number
+    billingEvents: number
   }
 
   export type ShopCountOutputTypeSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     images?: boolean | ShopCountOutputTypeCountImagesArgs
     optimizationJobs?: boolean | ShopCountOutputTypeCountOptimizationJobsArgs
     products?: boolean | ShopCountOutputTypeCountProductsArgs
+    billingEvents?: boolean | ShopCountOutputTypeCountBillingEventsArgs
   }
 
   // Custom InputTypes
@@ -1800,6 +1893,13 @@ export namespace Prisma {
    */
   export type ShopCountOutputTypeCountProductsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     where?: ProductWhereInput
+  }
+
+  /**
+   * ShopCountOutputType without action
+   */
+  export type ShopCountOutputTypeCountBillingEventsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: BillingEventWhereInput
   }
 
 
@@ -3314,6 +3414,7 @@ export namespace Prisma {
     products?: boolean | Shop$productsArgs<ExtArgs>
     settings?: boolean | Shop$settingsArgs<ExtArgs>
     subscription?: boolean | Shop$subscriptionArgs<ExtArgs>
+    billingEvents?: boolean | Shop$billingEventsArgs<ExtArgs>
     _count?: boolean | ShopCountOutputTypeDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["shop"]>
 
@@ -3369,6 +3470,7 @@ export namespace Prisma {
     products?: boolean | Shop$productsArgs<ExtArgs>
     settings?: boolean | Shop$settingsArgs<ExtArgs>
     subscription?: boolean | Shop$subscriptionArgs<ExtArgs>
+    billingEvents?: boolean | Shop$billingEventsArgs<ExtArgs>
     _count?: boolean | ShopCountOutputTypeDefaultArgs<ExtArgs>
   }
   export type ShopIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {}
@@ -3382,6 +3484,7 @@ export namespace Prisma {
       products: Prisma.$ProductPayload<ExtArgs>[]
       settings: Prisma.$ShopSettingsPayload<ExtArgs> | null
       subscription: Prisma.$SubscriptionPayload<ExtArgs> | null
+      billingEvents: Prisma.$BillingEventPayload<ExtArgs>[]
     }
     scalars: $Extensions.GetPayloadResult<{
       id: string
@@ -3795,6 +3898,7 @@ export namespace Prisma {
     products<T extends Shop$productsArgs<ExtArgs> = {}>(args?: Subset<T, Shop$productsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$ProductPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     settings<T extends Shop$settingsArgs<ExtArgs> = {}>(args?: Subset<T, Shop$settingsArgs<ExtArgs>>): Prisma__ShopSettingsClient<$Result.GetResult<Prisma.$ShopSettingsPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
     subscription<T extends Shop$subscriptionArgs<ExtArgs> = {}>(args?: Subset<T, Shop$subscriptionArgs<ExtArgs>>): Prisma__SubscriptionClient<$Result.GetResult<Prisma.$SubscriptionPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+    billingEvents<T extends Shop$billingEventsArgs<ExtArgs> = {}>(args?: Subset<T, Shop$billingEventsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     /**
      * Attaches callbacks for the resolution and/or rejection of the Promise.
      * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -4331,6 +4435,30 @@ export namespace Prisma {
      */
     include?: SubscriptionInclude<ExtArgs> | null
     where?: SubscriptionWhereInput
+  }
+
+  /**
+   * Shop.billingEvents
+   */
+  export type Shop$billingEventsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    where?: BillingEventWhereInput
+    orderBy?: BillingEventOrderByWithRelationInput | BillingEventOrderByWithRelationInput[]
+    cursor?: BillingEventWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: BillingEventScalarFieldEnum | BillingEventScalarFieldEnum[]
   }
 
   /**
@@ -7017,6 +7145,7 @@ export namespace Prisma {
     savedBytes: number | null
     compressionPercent: number | null
     retryCount: number | null
+    maxRetries: number | null
   }
 
   export type OptimizationJobSumAggregateOutputType = {
@@ -7026,6 +7155,7 @@ export namespace Prisma {
     savedBytes: number | null
     compressionPercent: number | null
     retryCount: number | null
+    maxRetries: number | null
   }
 
   export type OptimizationJobMinAggregateOutputType = {
@@ -7044,6 +7174,13 @@ export namespace Prisma {
     compressionPercent: number | null
     errorMessage: string | null
     retryCount: number | null
+    workerId: string | null
+    leaseToken: string | null
+    leaseExpiresAt: Date | null
+    heartbeatAt: Date | null
+    nextRunAt: Date | null
+    maxRetries: number | null
+    lastErrorAt: Date | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -7064,6 +7201,13 @@ export namespace Prisma {
     compressionPercent: number | null
     errorMessage: string | null
     retryCount: number | null
+    workerId: string | null
+    leaseToken: string | null
+    leaseExpiresAt: Date | null
+    heartbeatAt: Date | null
+    nextRunAt: Date | null
+    maxRetries: number | null
+    lastErrorAt: Date | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -7084,6 +7228,13 @@ export namespace Prisma {
     compressionPercent: number
     errorMessage: number
     retryCount: number
+    workerId: number
+    leaseToken: number
+    leaseExpiresAt: number
+    heartbeatAt: number
+    nextRunAt: number
+    maxRetries: number
+    lastErrorAt: number
     createdAt: number
     updatedAt: number
     _all: number
@@ -7097,6 +7248,7 @@ export namespace Prisma {
     savedBytes?: true
     compressionPercent?: true
     retryCount?: true
+    maxRetries?: true
   }
 
   export type OptimizationJobSumAggregateInputType = {
@@ -7106,6 +7258,7 @@ export namespace Prisma {
     savedBytes?: true
     compressionPercent?: true
     retryCount?: true
+    maxRetries?: true
   }
 
   export type OptimizationJobMinAggregateInputType = {
@@ -7124,6 +7277,13 @@ export namespace Prisma {
     compressionPercent?: true
     errorMessage?: true
     retryCount?: true
+    workerId?: true
+    leaseToken?: true
+    leaseExpiresAt?: true
+    heartbeatAt?: true
+    nextRunAt?: true
+    maxRetries?: true
+    lastErrorAt?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -7144,6 +7304,13 @@ export namespace Prisma {
     compressionPercent?: true
     errorMessage?: true
     retryCount?: true
+    workerId?: true
+    leaseToken?: true
+    leaseExpiresAt?: true
+    heartbeatAt?: true
+    nextRunAt?: true
+    maxRetries?: true
+    lastErrorAt?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -7164,6 +7331,13 @@ export namespace Prisma {
     compressionPercent?: true
     errorMessage?: true
     retryCount?: true
+    workerId?: true
+    leaseToken?: true
+    leaseExpiresAt?: true
+    heartbeatAt?: true
+    nextRunAt?: true
+    maxRetries?: true
+    lastErrorAt?: true
     createdAt?: true
     updatedAt?: true
     _all?: true
@@ -7271,6 +7445,13 @@ export namespace Prisma {
     compressionPercent: number | null
     errorMessage: string | null
     retryCount: number
+    workerId: string | null
+    leaseToken: string | null
+    leaseExpiresAt: Date | null
+    heartbeatAt: Date | null
+    nextRunAt: Date | null
+    maxRetries: number
+    lastErrorAt: Date | null
     createdAt: Date
     updatedAt: Date
     _count: OptimizationJobCountAggregateOutputType | null
@@ -7310,6 +7491,13 @@ export namespace Prisma {
     compressionPercent?: boolean
     errorMessage?: boolean
     retryCount?: boolean
+    workerId?: boolean
+    leaseToken?: boolean
+    leaseExpiresAt?: boolean
+    heartbeatAt?: boolean
+    nextRunAt?: boolean
+    maxRetries?: boolean
+    lastErrorAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     image?: boolean | ImageDefaultArgs<ExtArgs>
@@ -7333,6 +7521,13 @@ export namespace Prisma {
     compressionPercent?: boolean
     errorMessage?: boolean
     retryCount?: boolean
+    workerId?: boolean
+    leaseToken?: boolean
+    leaseExpiresAt?: boolean
+    heartbeatAt?: boolean
+    nextRunAt?: boolean
+    maxRetries?: boolean
+    lastErrorAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     image?: boolean | ImageDefaultArgs<ExtArgs>
@@ -7356,6 +7551,13 @@ export namespace Prisma {
     compressionPercent?: boolean
     errorMessage?: boolean
     retryCount?: boolean
+    workerId?: boolean
+    leaseToken?: boolean
+    leaseExpiresAt?: boolean
+    heartbeatAt?: boolean
+    nextRunAt?: boolean
+    maxRetries?: boolean
+    lastErrorAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     image?: boolean | ImageDefaultArgs<ExtArgs>
@@ -7379,11 +7581,18 @@ export namespace Prisma {
     compressionPercent?: boolean
     errorMessage?: boolean
     retryCount?: boolean
+    workerId?: boolean
+    leaseToken?: boolean
+    leaseExpiresAt?: boolean
+    heartbeatAt?: boolean
+    nextRunAt?: boolean
+    maxRetries?: boolean
+    lastErrorAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }
 
-  export type OptimizationJobOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "shopId" | "productId" | "imageId" | "status" | "targetFormat" | "quality" | "startedAt" | "completedAt" | "originalSizeBytes" | "optimizedSizeBytes" | "savedBytes" | "compressionPercent" | "errorMessage" | "retryCount" | "createdAt" | "updatedAt", ExtArgs["result"]["optimizationJob"]>
+  export type OptimizationJobOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "shopId" | "productId" | "imageId" | "status" | "targetFormat" | "quality" | "startedAt" | "completedAt" | "originalSizeBytes" | "optimizedSizeBytes" | "savedBytes" | "compressionPercent" | "errorMessage" | "retryCount" | "workerId" | "leaseToken" | "leaseExpiresAt" | "heartbeatAt" | "nextRunAt" | "maxRetries" | "lastErrorAt" | "createdAt" | "updatedAt", ExtArgs["result"]["optimizationJob"]>
   export type OptimizationJobInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     image?: boolean | ImageDefaultArgs<ExtArgs>
     product?: boolean | ProductDefaultArgs<ExtArgs>
@@ -7423,6 +7632,13 @@ export namespace Prisma {
       compressionPercent: number | null
       errorMessage: string | null
       retryCount: number
+      workerId: string | null
+      leaseToken: string | null
+      leaseExpiresAt: Date | null
+      heartbeatAt: Date | null
+      nextRunAt: Date | null
+      maxRetries: number
+      lastErrorAt: Date | null
       createdAt: Date
       updatedAt: Date
     }, ExtArgs["result"]["optimizationJob"]>
@@ -7866,6 +8082,13 @@ export namespace Prisma {
     readonly compressionPercent: FieldRef<"OptimizationJob", 'Float'>
     readonly errorMessage: FieldRef<"OptimizationJob", 'String'>
     readonly retryCount: FieldRef<"OptimizationJob", 'Int'>
+    readonly workerId: FieldRef<"OptimizationJob", 'String'>
+    readonly leaseToken: FieldRef<"OptimizationJob", 'String'>
+    readonly leaseExpiresAt: FieldRef<"OptimizationJob", 'DateTime'>
+    readonly heartbeatAt: FieldRef<"OptimizationJob", 'DateTime'>
+    readonly nextRunAt: FieldRef<"OptimizationJob", 'DateTime'>
+    readonly maxRetries: FieldRef<"OptimizationJob", 'Int'>
+    readonly lastErrorAt: FieldRef<"OptimizationJob", 'DateTime'>
     readonly createdAt: FieldRef<"OptimizationJob", 'DateTime'>
     readonly updatedAt: FieldRef<"OptimizationJob", 'DateTime'>
   }
@@ -12859,6 +13082,10 @@ export namespace Prisma {
     currentPeriodEnd: Date | null
     activatedAt: Date | null
     cancelledAt: Date | null
+    pendingPlan: $Enums.PlanTier | null
+    pendingShopifySubscriptionId: string | null
+    shopifyEventUpdatedAt: Date | null
+    lastSyncedAt: Date | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -12875,6 +13102,10 @@ export namespace Prisma {
     currentPeriodEnd: Date | null
     activatedAt: Date | null
     cancelledAt: Date | null
+    pendingPlan: $Enums.PlanTier | null
+    pendingShopifySubscriptionId: string | null
+    shopifyEventUpdatedAt: Date | null
+    lastSyncedAt: Date | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -12891,6 +13122,10 @@ export namespace Prisma {
     currentPeriodEnd: number
     activatedAt: number
     cancelledAt: number
+    pendingPlan: number
+    pendingShopifySubscriptionId: number
+    shopifyEventUpdatedAt: number
+    lastSyncedAt: number
     createdAt: number
     updatedAt: number
     _all: number
@@ -12917,6 +13152,10 @@ export namespace Prisma {
     currentPeriodEnd?: true
     activatedAt?: true
     cancelledAt?: true
+    pendingPlan?: true
+    pendingShopifySubscriptionId?: true
+    shopifyEventUpdatedAt?: true
+    lastSyncedAt?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -12933,6 +13172,10 @@ export namespace Prisma {
     currentPeriodEnd?: true
     activatedAt?: true
     cancelledAt?: true
+    pendingPlan?: true
+    pendingShopifySubscriptionId?: true
+    shopifyEventUpdatedAt?: true
+    lastSyncedAt?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -12949,6 +13192,10 @@ export namespace Prisma {
     currentPeriodEnd?: true
     activatedAt?: true
     cancelledAt?: true
+    pendingPlan?: true
+    pendingShopifySubscriptionId?: true
+    shopifyEventUpdatedAt?: true
+    lastSyncedAt?: true
     createdAt?: true
     updatedAt?: true
     _all?: true
@@ -13052,6 +13299,10 @@ export namespace Prisma {
     currentPeriodEnd: Date | null
     activatedAt: Date | null
     cancelledAt: Date | null
+    pendingPlan: $Enums.PlanTier | null
+    pendingShopifySubscriptionId: string | null
+    shopifyEventUpdatedAt: Date | null
+    lastSyncedAt: Date | null
     createdAt: Date
     updatedAt: Date
     _count: SubscriptionCountAggregateOutputType | null
@@ -13087,6 +13338,10 @@ export namespace Prisma {
     currentPeriodEnd?: boolean
     activatedAt?: boolean
     cancelledAt?: boolean
+    pendingPlan?: boolean
+    pendingShopifySubscriptionId?: boolean
+    shopifyEventUpdatedAt?: boolean
+    lastSyncedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     shop?: boolean | ShopDefaultArgs<ExtArgs>
@@ -13104,6 +13359,10 @@ export namespace Prisma {
     currentPeriodEnd?: boolean
     activatedAt?: boolean
     cancelledAt?: boolean
+    pendingPlan?: boolean
+    pendingShopifySubscriptionId?: boolean
+    shopifyEventUpdatedAt?: boolean
+    lastSyncedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     shop?: boolean | ShopDefaultArgs<ExtArgs>
@@ -13121,6 +13380,10 @@ export namespace Prisma {
     currentPeriodEnd?: boolean
     activatedAt?: boolean
     cancelledAt?: boolean
+    pendingPlan?: boolean
+    pendingShopifySubscriptionId?: boolean
+    shopifyEventUpdatedAt?: boolean
+    lastSyncedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     shop?: boolean | ShopDefaultArgs<ExtArgs>
@@ -13138,11 +13401,15 @@ export namespace Prisma {
     currentPeriodEnd?: boolean
     activatedAt?: boolean
     cancelledAt?: boolean
+    pendingPlan?: boolean
+    pendingShopifySubscriptionId?: boolean
+    shopifyEventUpdatedAt?: boolean
+    lastSyncedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }
 
-  export type SubscriptionOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "shopId" | "shopifySubscriptionId" | "plan" | "status" | "billingInterval" | "price" | "currency" | "currentPeriodEnd" | "activatedAt" | "cancelledAt" | "createdAt" | "updatedAt", ExtArgs["result"]["subscription"]>
+  export type SubscriptionOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "shopId" | "shopifySubscriptionId" | "plan" | "status" | "billingInterval" | "price" | "currency" | "currentPeriodEnd" | "activatedAt" | "cancelledAt" | "pendingPlan" | "pendingShopifySubscriptionId" | "shopifyEventUpdatedAt" | "lastSyncedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["subscription"]>
   export type SubscriptionInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     shop?: boolean | ShopDefaultArgs<ExtArgs>
   }
@@ -13170,6 +13437,10 @@ export namespace Prisma {
       currentPeriodEnd: Date | null
       activatedAt: Date | null
       cancelledAt: Date | null
+      pendingPlan: $Enums.PlanTier | null
+      pendingShopifySubscriptionId: string | null
+      shopifyEventUpdatedAt: Date | null
+      lastSyncedAt: Date | null
       createdAt: Date
       updatedAt: Date
     }, ExtArgs["result"]["subscription"]>
@@ -13607,6 +13878,10 @@ export namespace Prisma {
     readonly currentPeriodEnd: FieldRef<"Subscription", 'DateTime'>
     readonly activatedAt: FieldRef<"Subscription", 'DateTime'>
     readonly cancelledAt: FieldRef<"Subscription", 'DateTime'>
+    readonly pendingPlan: FieldRef<"Subscription", 'PlanTier'>
+    readonly pendingShopifySubscriptionId: FieldRef<"Subscription", 'String'>
+    readonly shopifyEventUpdatedAt: FieldRef<"Subscription", 'DateTime'>
+    readonly lastSyncedAt: FieldRef<"Subscription", 'DateTime'>
     readonly createdAt: FieldRef<"Subscription", 'DateTime'>
     readonly updatedAt: FieldRef<"Subscription", 'DateTime'>
   }
@@ -14024,6 +14299,1125 @@ export namespace Prisma {
 
 
   /**
+   * Model BillingEvent
+   */
+
+  export type AggregateBillingEvent = {
+    _count: BillingEventCountAggregateOutputType | null
+    _min: BillingEventMinAggregateOutputType | null
+    _max: BillingEventMaxAggregateOutputType | null
+  }
+
+  export type BillingEventMinAggregateOutputType = {
+    id: string | null
+    shopId: string | null
+    webhookDeliveryId: string | null
+    topic: string | null
+    shopifySubscriptionId: string | null
+    plan: $Enums.PlanTier | null
+    status: string | null
+    eventOccurredAt: Date | null
+    createdAt: Date | null
+  }
+
+  export type BillingEventMaxAggregateOutputType = {
+    id: string | null
+    shopId: string | null
+    webhookDeliveryId: string | null
+    topic: string | null
+    shopifySubscriptionId: string | null
+    plan: $Enums.PlanTier | null
+    status: string | null
+    eventOccurredAt: Date | null
+    createdAt: Date | null
+  }
+
+  export type BillingEventCountAggregateOutputType = {
+    id: number
+    shopId: number
+    webhookDeliveryId: number
+    topic: number
+    shopifySubscriptionId: number
+    plan: number
+    status: number
+    eventOccurredAt: number
+    payloadSummary: number
+    createdAt: number
+    _all: number
+  }
+
+
+  export type BillingEventMinAggregateInputType = {
+    id?: true
+    shopId?: true
+    webhookDeliveryId?: true
+    topic?: true
+    shopifySubscriptionId?: true
+    plan?: true
+    status?: true
+    eventOccurredAt?: true
+    createdAt?: true
+  }
+
+  export type BillingEventMaxAggregateInputType = {
+    id?: true
+    shopId?: true
+    webhookDeliveryId?: true
+    topic?: true
+    shopifySubscriptionId?: true
+    plan?: true
+    status?: true
+    eventOccurredAt?: true
+    createdAt?: true
+  }
+
+  export type BillingEventCountAggregateInputType = {
+    id?: true
+    shopId?: true
+    webhookDeliveryId?: true
+    topic?: true
+    shopifySubscriptionId?: true
+    plan?: true
+    status?: true
+    eventOccurredAt?: true
+    payloadSummary?: true
+    createdAt?: true
+    _all?: true
+  }
+
+  export type BillingEventAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which BillingEvent to aggregate.
+     */
+    where?: BillingEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of BillingEvents to fetch.
+     */
+    orderBy?: BillingEventOrderByWithRelationInput | BillingEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the start position
+     */
+    cursor?: BillingEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` BillingEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` BillingEvents.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Count returned BillingEvents
+    **/
+    _count?: true | BillingEventCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the minimum value
+    **/
+    _min?: BillingEventMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the maximum value
+    **/
+    _max?: BillingEventMaxAggregateInputType
+  }
+
+  export type GetBillingEventAggregateType<T extends BillingEventAggregateArgs> = {
+        [P in keyof T & keyof AggregateBillingEvent]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateBillingEvent[P]>
+      : GetScalarType<T[P], AggregateBillingEvent[P]>
+  }
+
+
+
+
+  export type BillingEventGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: BillingEventWhereInput
+    orderBy?: BillingEventOrderByWithAggregationInput | BillingEventOrderByWithAggregationInput[]
+    by: BillingEventScalarFieldEnum[] | BillingEventScalarFieldEnum
+    having?: BillingEventScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: BillingEventCountAggregateInputType | true
+    _min?: BillingEventMinAggregateInputType
+    _max?: BillingEventMaxAggregateInputType
+  }
+
+  export type BillingEventGroupByOutputType = {
+    id: string
+    shopId: string
+    webhookDeliveryId: string | null
+    topic: string
+    shopifySubscriptionId: string | null
+    plan: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt: Date | null
+    payloadSummary: JsonValue | null
+    createdAt: Date
+    _count: BillingEventCountAggregateOutputType | null
+    _min: BillingEventMinAggregateOutputType | null
+    _max: BillingEventMaxAggregateOutputType | null
+  }
+
+  type GetBillingEventGroupByPayload<T extends BillingEventGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<BillingEventGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof BillingEventGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], BillingEventGroupByOutputType[P]>
+            : GetScalarType<T[P], BillingEventGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type BillingEventSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    shopId?: boolean
+    webhookDeliveryId?: boolean
+    topic?: boolean
+    shopifySubscriptionId?: boolean
+    plan?: boolean
+    status?: boolean
+    eventOccurredAt?: boolean
+    payloadSummary?: boolean
+    createdAt?: boolean
+    shop?: boolean | ShopDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["billingEvent"]>
+
+  export type BillingEventSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    shopId?: boolean
+    webhookDeliveryId?: boolean
+    topic?: boolean
+    shopifySubscriptionId?: boolean
+    plan?: boolean
+    status?: boolean
+    eventOccurredAt?: boolean
+    payloadSummary?: boolean
+    createdAt?: boolean
+    shop?: boolean | ShopDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["billingEvent"]>
+
+  export type BillingEventSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    shopId?: boolean
+    webhookDeliveryId?: boolean
+    topic?: boolean
+    shopifySubscriptionId?: boolean
+    plan?: boolean
+    status?: boolean
+    eventOccurredAt?: boolean
+    payloadSummary?: boolean
+    createdAt?: boolean
+    shop?: boolean | ShopDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["billingEvent"]>
+
+  export type BillingEventSelectScalar = {
+    id?: boolean
+    shopId?: boolean
+    webhookDeliveryId?: boolean
+    topic?: boolean
+    shopifySubscriptionId?: boolean
+    plan?: boolean
+    status?: boolean
+    eventOccurredAt?: boolean
+    payloadSummary?: boolean
+    createdAt?: boolean
+  }
+
+  export type BillingEventOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "shopId" | "webhookDeliveryId" | "topic" | "shopifySubscriptionId" | "plan" | "status" | "eventOccurredAt" | "payloadSummary" | "createdAt", ExtArgs["result"]["billingEvent"]>
+  export type BillingEventInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    shop?: boolean | ShopDefaultArgs<ExtArgs>
+  }
+  export type BillingEventIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    shop?: boolean | ShopDefaultArgs<ExtArgs>
+  }
+  export type BillingEventIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    shop?: boolean | ShopDefaultArgs<ExtArgs>
+  }
+
+  export type $BillingEventPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "BillingEvent"
+    objects: {
+      shop: Prisma.$ShopPayload<ExtArgs>
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      id: string
+      shopId: string
+      webhookDeliveryId: string | null
+      topic: string
+      shopifySubscriptionId: string | null
+      plan: $Enums.PlanTier | null
+      status: string
+      eventOccurredAt: Date | null
+      payloadSummary: Prisma.JsonValue | null
+      createdAt: Date
+    }, ExtArgs["result"]["billingEvent"]>
+    composites: {}
+  }
+
+  type BillingEventGetPayload<S extends boolean | null | undefined | BillingEventDefaultArgs> = $Result.GetResult<Prisma.$BillingEventPayload, S>
+
+  type BillingEventCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<BillingEventFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: BillingEventCountAggregateInputType | true
+    }
+
+  export interface BillingEventDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['BillingEvent'], meta: { name: 'BillingEvent' } }
+    /**
+     * Find zero or one BillingEvent that matches the filter.
+     * @param {BillingEventFindUniqueArgs} args - Arguments to find a BillingEvent
+     * @example
+     * // Get one BillingEvent
+     * const billingEvent = await prisma.billingEvent.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends BillingEventFindUniqueArgs>(args: SelectSubset<T, BillingEventFindUniqueArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one BillingEvent that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {BillingEventFindUniqueOrThrowArgs} args - Arguments to find a BillingEvent
+     * @example
+     * // Get one BillingEvent
+     * const billingEvent = await prisma.billingEvent.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends BillingEventFindUniqueOrThrowArgs>(args: SelectSubset<T, BillingEventFindUniqueOrThrowArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first BillingEvent that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventFindFirstArgs} args - Arguments to find a BillingEvent
+     * @example
+     * // Get one BillingEvent
+     * const billingEvent = await prisma.billingEvent.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends BillingEventFindFirstArgs>(args?: SelectSubset<T, BillingEventFindFirstArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first BillingEvent that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventFindFirstOrThrowArgs} args - Arguments to find a BillingEvent
+     * @example
+     * // Get one BillingEvent
+     * const billingEvent = await prisma.billingEvent.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends BillingEventFindFirstOrThrowArgs>(args?: SelectSubset<T, BillingEventFindFirstOrThrowArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more BillingEvents that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all BillingEvents
+     * const billingEvents = await prisma.billingEvent.findMany()
+     * 
+     * // Get first 10 BillingEvents
+     * const billingEvents = await prisma.billingEvent.findMany({ take: 10 })
+     * 
+     * // Only select the `id`
+     * const billingEventWithIdOnly = await prisma.billingEvent.findMany({ select: { id: true } })
+     * 
+     */
+    findMany<T extends BillingEventFindManyArgs>(args?: SelectSubset<T, BillingEventFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a BillingEvent.
+     * @param {BillingEventCreateArgs} args - Arguments to create a BillingEvent.
+     * @example
+     * // Create one BillingEvent
+     * const BillingEvent = await prisma.billingEvent.create({
+     *   data: {
+     *     // ... data to create a BillingEvent
+     *   }
+     * })
+     * 
+     */
+    create<T extends BillingEventCreateArgs>(args: SelectSubset<T, BillingEventCreateArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many BillingEvents.
+     * @param {BillingEventCreateManyArgs} args - Arguments to create many BillingEvents.
+     * @example
+     * // Create many BillingEvents
+     * const billingEvent = await prisma.billingEvent.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *     
+     */
+    createMany<T extends BillingEventCreateManyArgs>(args?: SelectSubset<T, BillingEventCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many BillingEvents and returns the data saved in the database.
+     * @param {BillingEventCreateManyAndReturnArgs} args - Arguments to create many BillingEvents.
+     * @example
+     * // Create many BillingEvents
+     * const billingEvent = await prisma.billingEvent.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Create many BillingEvents and only return the `id`
+     * const billingEventWithIdOnly = await prisma.billingEvent.createManyAndReturn({
+     *   select: { id: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    createManyAndReturn<T extends BillingEventCreateManyAndReturnArgs>(args?: SelectSubset<T, BillingEventCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a BillingEvent.
+     * @param {BillingEventDeleteArgs} args - Arguments to delete one BillingEvent.
+     * @example
+     * // Delete one BillingEvent
+     * const BillingEvent = await prisma.billingEvent.delete({
+     *   where: {
+     *     // ... filter to delete one BillingEvent
+     *   }
+     * })
+     * 
+     */
+    delete<T extends BillingEventDeleteArgs>(args: SelectSubset<T, BillingEventDeleteArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one BillingEvent.
+     * @param {BillingEventUpdateArgs} args - Arguments to update one BillingEvent.
+     * @example
+     * // Update one BillingEvent
+     * const billingEvent = await prisma.billingEvent.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    update<T extends BillingEventUpdateArgs>(args: SelectSubset<T, BillingEventUpdateArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more BillingEvents.
+     * @param {BillingEventDeleteManyArgs} args - Arguments to filter BillingEvents to delete.
+     * @example
+     * // Delete a few BillingEvents
+     * const { count } = await prisma.billingEvent.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     * 
+     */
+    deleteMany<T extends BillingEventDeleteManyArgs>(args?: SelectSubset<T, BillingEventDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more BillingEvents.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many BillingEvents
+     * const billingEvent = await prisma.billingEvent.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    updateMany<T extends BillingEventUpdateManyArgs>(args: SelectSubset<T, BillingEventUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more BillingEvents and returns the data updated in the database.
+     * @param {BillingEventUpdateManyAndReturnArgs} args - Arguments to update many BillingEvents.
+     * @example
+     * // Update many BillingEvents
+     * const billingEvent = await prisma.billingEvent.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Update zero or more BillingEvents and only return the `id`
+     * const billingEventWithIdOnly = await prisma.billingEvent.updateManyAndReturn({
+     *   select: { id: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    updateManyAndReturn<T extends BillingEventUpdateManyAndReturnArgs>(args: SelectSubset<T, BillingEventUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one BillingEvent.
+     * @param {BillingEventUpsertArgs} args - Arguments to update or create a BillingEvent.
+     * @example
+     * // Update or create a BillingEvent
+     * const billingEvent = await prisma.billingEvent.upsert({
+     *   create: {
+     *     // ... data to create a BillingEvent
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the BillingEvent we want to update
+     *   }
+     * })
+     */
+    upsert<T extends BillingEventUpsertArgs>(args: SelectSubset<T, BillingEventUpsertArgs<ExtArgs>>): Prisma__BillingEventClient<$Result.GetResult<Prisma.$BillingEventPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of BillingEvents.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventCountArgs} args - Arguments to filter BillingEvents to count.
+     * @example
+     * // Count the number of BillingEvents
+     * const count = await prisma.billingEvent.count({
+     *   where: {
+     *     // ... the filter for the BillingEvents we want to count
+     *   }
+     * })
+    **/
+    count<T extends BillingEventCountArgs>(
+      args?: Subset<T, BillingEventCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], BillingEventCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a BillingEvent.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends BillingEventAggregateArgs>(args: Subset<T, BillingEventAggregateArgs>): Prisma.PrismaPromise<GetBillingEventAggregateType<T>>
+
+    /**
+     * Group by BillingEvent.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {BillingEventGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     * 
+    **/
+    groupBy<
+      T extends BillingEventGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: BillingEventGroupByArgs['orderBy'] }
+        : { orderBy?: BillingEventGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, BillingEventGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetBillingEventGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the BillingEvent model
+   */
+  readonly fields: BillingEventFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for BillingEvent.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__BillingEventClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    shop<T extends ShopDefaultArgs<ExtArgs> = {}>(args?: Subset<T, ShopDefaultArgs<ExtArgs>>): Prisma__ShopClient<$Result.GetResult<Prisma.$ShopPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the BillingEvent model
+   */
+  interface BillingEventFieldRefs {
+    readonly id: FieldRef<"BillingEvent", 'String'>
+    readonly shopId: FieldRef<"BillingEvent", 'String'>
+    readonly webhookDeliveryId: FieldRef<"BillingEvent", 'String'>
+    readonly topic: FieldRef<"BillingEvent", 'String'>
+    readonly shopifySubscriptionId: FieldRef<"BillingEvent", 'String'>
+    readonly plan: FieldRef<"BillingEvent", 'PlanTier'>
+    readonly status: FieldRef<"BillingEvent", 'String'>
+    readonly eventOccurredAt: FieldRef<"BillingEvent", 'DateTime'>
+    readonly payloadSummary: FieldRef<"BillingEvent", 'Json'>
+    readonly createdAt: FieldRef<"BillingEvent", 'DateTime'>
+  }
+    
+
+  // Custom InputTypes
+  /**
+   * BillingEvent findUnique
+   */
+  export type BillingEventFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * Filter, which BillingEvent to fetch.
+     */
+    where: BillingEventWhereUniqueInput
+  }
+
+  /**
+   * BillingEvent findUniqueOrThrow
+   */
+  export type BillingEventFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * Filter, which BillingEvent to fetch.
+     */
+    where: BillingEventWhereUniqueInput
+  }
+
+  /**
+   * BillingEvent findFirst
+   */
+  export type BillingEventFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * Filter, which BillingEvent to fetch.
+     */
+    where?: BillingEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of BillingEvents to fetch.
+     */
+    orderBy?: BillingEventOrderByWithRelationInput | BillingEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for BillingEvents.
+     */
+    cursor?: BillingEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` BillingEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` BillingEvents.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of BillingEvents.
+     */
+    distinct?: BillingEventScalarFieldEnum | BillingEventScalarFieldEnum[]
+  }
+
+  /**
+   * BillingEvent findFirstOrThrow
+   */
+  export type BillingEventFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * Filter, which BillingEvent to fetch.
+     */
+    where?: BillingEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of BillingEvents to fetch.
+     */
+    orderBy?: BillingEventOrderByWithRelationInput | BillingEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for BillingEvents.
+     */
+    cursor?: BillingEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` BillingEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` BillingEvents.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of BillingEvents.
+     */
+    distinct?: BillingEventScalarFieldEnum | BillingEventScalarFieldEnum[]
+  }
+
+  /**
+   * BillingEvent findMany
+   */
+  export type BillingEventFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * Filter, which BillingEvents to fetch.
+     */
+    where?: BillingEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of BillingEvents to fetch.
+     */
+    orderBy?: BillingEventOrderByWithRelationInput | BillingEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for listing BillingEvents.
+     */
+    cursor?: BillingEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` BillingEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` BillingEvents.
+     */
+    skip?: number
+    distinct?: BillingEventScalarFieldEnum | BillingEventScalarFieldEnum[]
+  }
+
+  /**
+   * BillingEvent create
+   */
+  export type BillingEventCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * The data needed to create a BillingEvent.
+     */
+    data: XOR<BillingEventCreateInput, BillingEventUncheckedCreateInput>
+  }
+
+  /**
+   * BillingEvent createMany
+   */
+  export type BillingEventCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many BillingEvents.
+     */
+    data: BillingEventCreateManyInput | BillingEventCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * BillingEvent createManyAndReturn
+   */
+  export type BillingEventCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * The data used to create many BillingEvents.
+     */
+    data: BillingEventCreateManyInput | BillingEventCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * BillingEvent update
+   */
+  export type BillingEventUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * The data needed to update a BillingEvent.
+     */
+    data: XOR<BillingEventUpdateInput, BillingEventUncheckedUpdateInput>
+    /**
+     * Choose, which BillingEvent to update.
+     */
+    where: BillingEventWhereUniqueInput
+  }
+
+  /**
+   * BillingEvent updateMany
+   */
+  export type BillingEventUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update BillingEvents.
+     */
+    data: XOR<BillingEventUpdateManyMutationInput, BillingEventUncheckedUpdateManyInput>
+    /**
+     * Filter which BillingEvents to update
+     */
+    where?: BillingEventWhereInput
+    /**
+     * Limit how many BillingEvents to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * BillingEvent updateManyAndReturn
+   */
+  export type BillingEventUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * The data used to update BillingEvents.
+     */
+    data: XOR<BillingEventUpdateManyMutationInput, BillingEventUncheckedUpdateManyInput>
+    /**
+     * Filter which BillingEvents to update
+     */
+    where?: BillingEventWhereInput
+    /**
+     * Limit how many BillingEvents to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * BillingEvent upsert
+   */
+  export type BillingEventUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * The filter to search for the BillingEvent to update in case it exists.
+     */
+    where: BillingEventWhereUniqueInput
+    /**
+     * In case the BillingEvent found by the `where` argument doesn't exist, create a new BillingEvent with this data.
+     */
+    create: XOR<BillingEventCreateInput, BillingEventUncheckedCreateInput>
+    /**
+     * In case the BillingEvent was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<BillingEventUpdateInput, BillingEventUncheckedUpdateInput>
+  }
+
+  /**
+   * BillingEvent delete
+   */
+  export type BillingEventDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+    /**
+     * Filter which BillingEvent to delete.
+     */
+    where: BillingEventWhereUniqueInput
+  }
+
+  /**
+   * BillingEvent deleteMany
+   */
+  export type BillingEventDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which BillingEvents to delete
+     */
+    where?: BillingEventWhereInput
+    /**
+     * Limit how many BillingEvents to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * BillingEvent without action
+   */
+  export type BillingEventDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the BillingEvent
+     */
+    select?: BillingEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the BillingEvent
+     */
+    omit?: BillingEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: BillingEventInclude<ExtArgs> | null
+  }
+
+
+  /**
    * Enums
    */
 
@@ -14144,6 +15538,13 @@ export namespace Prisma {
     compressionPercent: 'compressionPercent',
     errorMessage: 'errorMessage',
     retryCount: 'retryCount',
+    workerId: 'workerId',
+    leaseToken: 'leaseToken',
+    leaseExpiresAt: 'leaseExpiresAt',
+    heartbeatAt: 'heartbeatAt',
+    nextRunAt: 'nextRunAt',
+    maxRetries: 'maxRetries',
+    lastErrorAt: 'lastErrorAt',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
   };
@@ -14235,11 +15636,31 @@ export namespace Prisma {
     currentPeriodEnd: 'currentPeriodEnd',
     activatedAt: 'activatedAt',
     cancelledAt: 'cancelledAt',
+    pendingPlan: 'pendingPlan',
+    pendingShopifySubscriptionId: 'pendingShopifySubscriptionId',
+    shopifyEventUpdatedAt: 'shopifyEventUpdatedAt',
+    lastSyncedAt: 'lastSyncedAt',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
   };
 
   export type SubscriptionScalarFieldEnum = (typeof SubscriptionScalarFieldEnum)[keyof typeof SubscriptionScalarFieldEnum]
+
+
+  export const BillingEventScalarFieldEnum: {
+    id: 'id',
+    shopId: 'shopId',
+    webhookDeliveryId: 'webhookDeliveryId',
+    topic: 'topic',
+    shopifySubscriptionId: 'shopifySubscriptionId',
+    plan: 'plan',
+    status: 'status',
+    eventOccurredAt: 'eventOccurredAt',
+    payloadSummary: 'payloadSummary',
+    createdAt: 'createdAt'
+  };
+
+  export type BillingEventScalarFieldEnum = (typeof BillingEventScalarFieldEnum)[keyof typeof BillingEventScalarFieldEnum]
 
 
   export const SortOrder: {
@@ -14248,6 +15669,14 @@ export namespace Prisma {
   };
 
   export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
+
+
+  export const NullableJsonNullValueInput: {
+    DbNull: typeof DbNull,
+    JsonNull: typeof JsonNull
+  };
+
+  export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
   export const QueryMode: {
@@ -14264,6 +15693,15 @@ export namespace Prisma {
   };
 
   export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
+
+
+  export const JsonNullValueFilter: {
+    DbNull: typeof DbNull,
+    JsonNull: typeof JsonNull,
+    AnyNull: typeof AnyNull
+  };
+
+  export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
 
 
   /**
@@ -14416,6 +15854,20 @@ export namespace Prisma {
    */
   export type ListEnumSubscriptionStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SubscriptionStatus[]'>
     
+
+
+  /**
+   * Reference to a field of type 'Json'
+   */
+  export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
+    
+
+
+  /**
+   * Reference to a field of type 'QueryMode'
+   */
+  export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+    
   /**
    * Deep Input Types
    */
@@ -14566,6 +16018,7 @@ export namespace Prisma {
     products?: ProductListRelationFilter
     settings?: XOR<ShopSettingsNullableScalarRelationFilter, ShopSettingsWhereInput> | null
     subscription?: XOR<SubscriptionNullableScalarRelationFilter, SubscriptionWhereInput> | null
+    billingEvents?: BillingEventListRelationFilter
   }
 
   export type ShopOrderByWithRelationInput = {
@@ -14586,6 +16039,7 @@ export namespace Prisma {
     products?: ProductOrderByRelationAggregateInput
     settings?: ShopSettingsOrderByWithRelationInput
     subscription?: SubscriptionOrderByWithRelationInput
+    billingEvents?: BillingEventOrderByRelationAggregateInput
   }
 
   export type ShopWhereUniqueInput = Prisma.AtLeast<{
@@ -14609,6 +16063,7 @@ export namespace Prisma {
     products?: ProductListRelationFilter
     settings?: XOR<ShopSettingsNullableScalarRelationFilter, ShopSettingsWhereInput> | null
     subscription?: XOR<SubscriptionNullableScalarRelationFilter, SubscriptionWhereInput> | null
+    billingEvents?: BillingEventListRelationFilter
   }, "id" | "shopifyDomain" | "shopifyShopId">
 
   export type ShopOrderByWithAggregationInput = {
@@ -14924,6 +16379,13 @@ export namespace Prisma {
     compressionPercent?: FloatNullableFilter<"OptimizationJob"> | number | null
     errorMessage?: StringNullableFilter<"OptimizationJob"> | string | null
     retryCount?: IntFilter<"OptimizationJob"> | number
+    workerId?: StringNullableFilter<"OptimizationJob"> | string | null
+    leaseToken?: StringNullableFilter<"OptimizationJob"> | string | null
+    leaseExpiresAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    heartbeatAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    nextRunAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    maxRetries?: IntFilter<"OptimizationJob"> | number
+    lastErrorAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
     createdAt?: DateTimeFilter<"OptimizationJob"> | Date | string
     updatedAt?: DateTimeFilter<"OptimizationJob"> | Date | string
     image?: XOR<ImageScalarRelationFilter, ImageWhereInput>
@@ -14947,6 +16409,13 @@ export namespace Prisma {
     compressionPercent?: SortOrderInput | SortOrder
     errorMessage?: SortOrderInput | SortOrder
     retryCount?: SortOrder
+    workerId?: SortOrderInput | SortOrder
+    leaseToken?: SortOrderInput | SortOrder
+    leaseExpiresAt?: SortOrderInput | SortOrder
+    heartbeatAt?: SortOrderInput | SortOrder
+    nextRunAt?: SortOrderInput | SortOrder
+    maxRetries?: SortOrder
+    lastErrorAt?: SortOrderInput | SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     image?: ImageOrderByWithRelationInput
@@ -14973,6 +16442,13 @@ export namespace Prisma {
     compressionPercent?: FloatNullableFilter<"OptimizationJob"> | number | null
     errorMessage?: StringNullableFilter<"OptimizationJob"> | string | null
     retryCount?: IntFilter<"OptimizationJob"> | number
+    workerId?: StringNullableFilter<"OptimizationJob"> | string | null
+    leaseToken?: StringNullableFilter<"OptimizationJob"> | string | null
+    leaseExpiresAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    heartbeatAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    nextRunAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    maxRetries?: IntFilter<"OptimizationJob"> | number
+    lastErrorAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
     createdAt?: DateTimeFilter<"OptimizationJob"> | Date | string
     updatedAt?: DateTimeFilter<"OptimizationJob"> | Date | string
     image?: XOR<ImageScalarRelationFilter, ImageWhereInput>
@@ -14996,6 +16472,13 @@ export namespace Prisma {
     compressionPercent?: SortOrderInput | SortOrder
     errorMessage?: SortOrderInput | SortOrder
     retryCount?: SortOrder
+    workerId?: SortOrderInput | SortOrder
+    leaseToken?: SortOrderInput | SortOrder
+    leaseExpiresAt?: SortOrderInput | SortOrder
+    heartbeatAt?: SortOrderInput | SortOrder
+    nextRunAt?: SortOrderInput | SortOrder
+    maxRetries?: SortOrder
+    lastErrorAt?: SortOrderInput | SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     _count?: OptimizationJobCountOrderByAggregateInput
@@ -15024,6 +16507,13 @@ export namespace Prisma {
     compressionPercent?: FloatNullableWithAggregatesFilter<"OptimizationJob"> | number | null
     errorMessage?: StringNullableWithAggregatesFilter<"OptimizationJob"> | string | null
     retryCount?: IntWithAggregatesFilter<"OptimizationJob"> | number
+    workerId?: StringNullableWithAggregatesFilter<"OptimizationJob"> | string | null
+    leaseToken?: StringNullableWithAggregatesFilter<"OptimizationJob"> | string | null
+    leaseExpiresAt?: DateTimeNullableWithAggregatesFilter<"OptimizationJob"> | Date | string | null
+    heartbeatAt?: DateTimeNullableWithAggregatesFilter<"OptimizationJob"> | Date | string | null
+    nextRunAt?: DateTimeNullableWithAggregatesFilter<"OptimizationJob"> | Date | string | null
+    maxRetries?: IntWithAggregatesFilter<"OptimizationJob"> | number
+    lastErrorAt?: DateTimeNullableWithAggregatesFilter<"OptimizationJob"> | Date | string | null
     createdAt?: DateTimeWithAggregatesFilter<"OptimizationJob"> | Date | string
     updatedAt?: DateTimeWithAggregatesFilter<"OptimizationJob"> | Date | string
   }
@@ -15401,6 +16891,10 @@ export namespace Prisma {
     currentPeriodEnd?: DateTimeNullableFilter<"Subscription"> | Date | string | null
     activatedAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
     cancelledAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
+    pendingPlan?: EnumPlanTierNullableFilter<"Subscription"> | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: StringNullableFilter<"Subscription"> | string | null
+    shopifyEventUpdatedAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
+    lastSyncedAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
     createdAt?: DateTimeFilter<"Subscription"> | Date | string
     updatedAt?: DateTimeFilter<"Subscription"> | Date | string
     shop?: XOR<ShopScalarRelationFilter, ShopWhereInput>
@@ -15418,6 +16912,10 @@ export namespace Prisma {
     currentPeriodEnd?: SortOrderInput | SortOrder
     activatedAt?: SortOrderInput | SortOrder
     cancelledAt?: SortOrderInput | SortOrder
+    pendingPlan?: SortOrderInput | SortOrder
+    pendingShopifySubscriptionId?: SortOrderInput | SortOrder
+    shopifyEventUpdatedAt?: SortOrderInput | SortOrder
+    lastSyncedAt?: SortOrderInput | SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     shop?: ShopOrderByWithRelationInput
@@ -15438,6 +16936,10 @@ export namespace Prisma {
     currentPeriodEnd?: DateTimeNullableFilter<"Subscription"> | Date | string | null
     activatedAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
     cancelledAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
+    pendingPlan?: EnumPlanTierNullableFilter<"Subscription"> | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: StringNullableFilter<"Subscription"> | string | null
+    shopifyEventUpdatedAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
+    lastSyncedAt?: DateTimeNullableFilter<"Subscription"> | Date | string | null
     createdAt?: DateTimeFilter<"Subscription"> | Date | string
     updatedAt?: DateTimeFilter<"Subscription"> | Date | string
     shop?: XOR<ShopScalarRelationFilter, ShopWhereInput>
@@ -15455,6 +16957,10 @@ export namespace Prisma {
     currentPeriodEnd?: SortOrderInput | SortOrder
     activatedAt?: SortOrderInput | SortOrder
     cancelledAt?: SortOrderInput | SortOrder
+    pendingPlan?: SortOrderInput | SortOrder
+    pendingShopifySubscriptionId?: SortOrderInput | SortOrder
+    shopifyEventUpdatedAt?: SortOrderInput | SortOrder
+    lastSyncedAt?: SortOrderInput | SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     _count?: SubscriptionCountOrderByAggregateInput
@@ -15479,8 +16985,92 @@ export namespace Prisma {
     currentPeriodEnd?: DateTimeNullableWithAggregatesFilter<"Subscription"> | Date | string | null
     activatedAt?: DateTimeNullableWithAggregatesFilter<"Subscription"> | Date | string | null
     cancelledAt?: DateTimeNullableWithAggregatesFilter<"Subscription"> | Date | string | null
+    pendingPlan?: EnumPlanTierNullableWithAggregatesFilter<"Subscription"> | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: StringNullableWithAggregatesFilter<"Subscription"> | string | null
+    shopifyEventUpdatedAt?: DateTimeNullableWithAggregatesFilter<"Subscription"> | Date | string | null
+    lastSyncedAt?: DateTimeNullableWithAggregatesFilter<"Subscription"> | Date | string | null
     createdAt?: DateTimeWithAggregatesFilter<"Subscription"> | Date | string
     updatedAt?: DateTimeWithAggregatesFilter<"Subscription"> | Date | string
+  }
+
+  export type BillingEventWhereInput = {
+    AND?: BillingEventWhereInput | BillingEventWhereInput[]
+    OR?: BillingEventWhereInput[]
+    NOT?: BillingEventWhereInput | BillingEventWhereInput[]
+    id?: StringFilter<"BillingEvent"> | string
+    shopId?: StringFilter<"BillingEvent"> | string
+    webhookDeliveryId?: StringNullableFilter<"BillingEvent"> | string | null
+    topic?: StringFilter<"BillingEvent"> | string
+    shopifySubscriptionId?: StringNullableFilter<"BillingEvent"> | string | null
+    plan?: EnumPlanTierNullableFilter<"BillingEvent"> | $Enums.PlanTier | null
+    status?: StringFilter<"BillingEvent"> | string
+    eventOccurredAt?: DateTimeNullableFilter<"BillingEvent"> | Date | string | null
+    payloadSummary?: JsonNullableFilter<"BillingEvent">
+    createdAt?: DateTimeFilter<"BillingEvent"> | Date | string
+    shop?: XOR<ShopScalarRelationFilter, ShopWhereInput>
+  }
+
+  export type BillingEventOrderByWithRelationInput = {
+    id?: SortOrder
+    shopId?: SortOrder
+    webhookDeliveryId?: SortOrderInput | SortOrder
+    topic?: SortOrder
+    shopifySubscriptionId?: SortOrderInput | SortOrder
+    plan?: SortOrderInput | SortOrder
+    status?: SortOrder
+    eventOccurredAt?: SortOrderInput | SortOrder
+    payloadSummary?: SortOrderInput | SortOrder
+    createdAt?: SortOrder
+    shop?: ShopOrderByWithRelationInput
+  }
+
+  export type BillingEventWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    webhookDeliveryId?: string
+    AND?: BillingEventWhereInput | BillingEventWhereInput[]
+    OR?: BillingEventWhereInput[]
+    NOT?: BillingEventWhereInput | BillingEventWhereInput[]
+    shopId?: StringFilter<"BillingEvent"> | string
+    topic?: StringFilter<"BillingEvent"> | string
+    shopifySubscriptionId?: StringNullableFilter<"BillingEvent"> | string | null
+    plan?: EnumPlanTierNullableFilter<"BillingEvent"> | $Enums.PlanTier | null
+    status?: StringFilter<"BillingEvent"> | string
+    eventOccurredAt?: DateTimeNullableFilter<"BillingEvent"> | Date | string | null
+    payloadSummary?: JsonNullableFilter<"BillingEvent">
+    createdAt?: DateTimeFilter<"BillingEvent"> | Date | string
+    shop?: XOR<ShopScalarRelationFilter, ShopWhereInput>
+  }, "id" | "webhookDeliveryId">
+
+  export type BillingEventOrderByWithAggregationInput = {
+    id?: SortOrder
+    shopId?: SortOrder
+    webhookDeliveryId?: SortOrderInput | SortOrder
+    topic?: SortOrder
+    shopifySubscriptionId?: SortOrderInput | SortOrder
+    plan?: SortOrderInput | SortOrder
+    status?: SortOrder
+    eventOccurredAt?: SortOrderInput | SortOrder
+    payloadSummary?: SortOrderInput | SortOrder
+    createdAt?: SortOrder
+    _count?: BillingEventCountOrderByAggregateInput
+    _max?: BillingEventMaxOrderByAggregateInput
+    _min?: BillingEventMinOrderByAggregateInput
+  }
+
+  export type BillingEventScalarWhereWithAggregatesInput = {
+    AND?: BillingEventScalarWhereWithAggregatesInput | BillingEventScalarWhereWithAggregatesInput[]
+    OR?: BillingEventScalarWhereWithAggregatesInput[]
+    NOT?: BillingEventScalarWhereWithAggregatesInput | BillingEventScalarWhereWithAggregatesInput[]
+    id?: StringWithAggregatesFilter<"BillingEvent"> | string
+    shopId?: StringWithAggregatesFilter<"BillingEvent"> | string
+    webhookDeliveryId?: StringNullableWithAggregatesFilter<"BillingEvent"> | string | null
+    topic?: StringWithAggregatesFilter<"BillingEvent"> | string
+    shopifySubscriptionId?: StringNullableWithAggregatesFilter<"BillingEvent"> | string | null
+    plan?: EnumPlanTierNullableWithAggregatesFilter<"BillingEvent"> | $Enums.PlanTier | null
+    status?: StringWithAggregatesFilter<"BillingEvent"> | string
+    eventOccurredAt?: DateTimeNullableWithAggregatesFilter<"BillingEvent"> | Date | string | null
+    payloadSummary?: JsonNullableWithAggregatesFilter<"BillingEvent">
+    createdAt?: DateTimeWithAggregatesFilter<"BillingEvent"> | Date | string
   }
 
   export type SessionCreateInput = {
@@ -15655,6 +17245,7 @@ export namespace Prisma {
     products?: ProductCreateNestedManyWithoutShopInput
     settings?: ShopSettingsCreateNestedOneWithoutShopInput
     subscription?: SubscriptionCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventCreateNestedManyWithoutShopInput
   }
 
   export type ShopUncheckedCreateInput = {
@@ -15675,6 +17266,7 @@ export namespace Prisma {
     products?: ProductUncheckedCreateNestedManyWithoutShopInput
     settings?: ShopSettingsUncheckedCreateNestedOneWithoutShopInput
     subscription?: SubscriptionUncheckedCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventUncheckedCreateNestedManyWithoutShopInput
   }
 
   export type ShopUpdateInput = {
@@ -15695,6 +17287,7 @@ export namespace Prisma {
     products?: ProductUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUpdateManyWithoutShopNestedInput
   }
 
   export type ShopUncheckedUpdateInput = {
@@ -15715,6 +17308,7 @@ export namespace Prisma {
     products?: ProductUncheckedUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUncheckedUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUncheckedUpdateManyWithoutShopNestedInput
   }
 
   export type ShopCreateManyInput = {
@@ -16078,6 +17672,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     image: ImageCreateNestedOneWithoutOptimizationJobsInput
@@ -16101,6 +17702,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -16118,6 +17726,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     image?: ImageUpdateOneRequiredWithoutOptimizationJobsNestedInput
@@ -16141,6 +17756,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -16161,6 +17783,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -16178,6 +17807,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -16198,6 +17834,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -16632,6 +18275,10 @@ export namespace Prisma {
     currentPeriodEnd?: Date | string | null
     activatedAt?: Date | string | null
     cancelledAt?: Date | string | null
+    pendingPlan?: $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: string | null
+    shopifyEventUpdatedAt?: Date | string | null
+    lastSyncedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     shop: ShopCreateNestedOneWithoutSubscriptionInput
@@ -16649,6 +18296,10 @@ export namespace Prisma {
     currentPeriodEnd?: Date | string | null
     activatedAt?: Date | string | null
     cancelledAt?: Date | string | null
+    pendingPlan?: $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: string | null
+    shopifyEventUpdatedAt?: Date | string | null
+    lastSyncedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -16664,6 +18315,10 @@ export namespace Prisma {
     currentPeriodEnd?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     activatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     cancelledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    pendingPlan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    shopifyEventUpdatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    lastSyncedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     shop?: ShopUpdateOneRequiredWithoutSubscriptionNestedInput
@@ -16681,6 +18336,10 @@ export namespace Prisma {
     currentPeriodEnd?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     activatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     cancelledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    pendingPlan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    shopifyEventUpdatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    lastSyncedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -16697,6 +18356,10 @@ export namespace Prisma {
     currentPeriodEnd?: Date | string | null
     activatedAt?: Date | string | null
     cancelledAt?: Date | string | null
+    pendingPlan?: $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: string | null
+    shopifyEventUpdatedAt?: Date | string | null
+    lastSyncedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -16712,6 +18375,10 @@ export namespace Prisma {
     currentPeriodEnd?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     activatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     cancelledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    pendingPlan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    shopifyEventUpdatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    lastSyncedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -16728,8 +18395,102 @@ export namespace Prisma {
     currentPeriodEnd?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     activatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     cancelledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    pendingPlan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    shopifyEventUpdatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    lastSyncedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type BillingEventCreateInput = {
+    id?: string
+    webhookDeliveryId?: string | null
+    topic: string
+    shopifySubscriptionId?: string | null
+    plan?: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt?: Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: Date | string
+    shop: ShopCreateNestedOneWithoutBillingEventsInput
+  }
+
+  export type BillingEventUncheckedCreateInput = {
+    id?: string
+    shopId: string
+    webhookDeliveryId?: string | null
+    topic: string
+    shopifySubscriptionId?: string | null
+    plan?: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt?: Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: Date | string
+  }
+
+  export type BillingEventUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    shop?: ShopUpdateOneRequiredWithoutBillingEventsNestedInput
+  }
+
+  export type BillingEventUncheckedUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    shopId?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type BillingEventCreateManyInput = {
+    id?: string
+    shopId: string
+    webhookDeliveryId?: string | null
+    topic: string
+    shopifySubscriptionId?: string | null
+    plan?: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt?: Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: Date | string
+  }
+
+  export type BillingEventUpdateManyMutationInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type BillingEventUncheckedUpdateManyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    shopId?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
 
   export type StringFilter<$PrismaModel = never> = {
@@ -17008,6 +18769,12 @@ export namespace Prisma {
     isNot?: SubscriptionWhereInput | null
   }
 
+  export type BillingEventListRelationFilter = {
+    every?: BillingEventWhereInput
+    some?: BillingEventWhereInput
+    none?: BillingEventWhereInput
+  }
+
   export type ImageOrderByRelationAggregateInput = {
     _count?: SortOrder
   }
@@ -17017,6 +18784,10 @@ export namespace Prisma {
   }
 
   export type ProductOrderByRelationAggregateInput = {
+    _count?: SortOrder
+  }
+
+  export type BillingEventOrderByRelationAggregateInput = {
     _count?: SortOrder
   }
 
@@ -17367,6 +19138,13 @@ export namespace Prisma {
     compressionPercent?: SortOrder
     errorMessage?: SortOrder
     retryCount?: SortOrder
+    workerId?: SortOrder
+    leaseToken?: SortOrder
+    leaseExpiresAt?: SortOrder
+    heartbeatAt?: SortOrder
+    nextRunAt?: SortOrder
+    maxRetries?: SortOrder
+    lastErrorAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -17378,6 +19156,7 @@ export namespace Prisma {
     savedBytes?: SortOrder
     compressionPercent?: SortOrder
     retryCount?: SortOrder
+    maxRetries?: SortOrder
   }
 
   export type OptimizationJobMaxOrderByAggregateInput = {
@@ -17396,6 +19175,13 @@ export namespace Prisma {
     compressionPercent?: SortOrder
     errorMessage?: SortOrder
     retryCount?: SortOrder
+    workerId?: SortOrder
+    leaseToken?: SortOrder
+    leaseExpiresAt?: SortOrder
+    heartbeatAt?: SortOrder
+    nextRunAt?: SortOrder
+    maxRetries?: SortOrder
+    lastErrorAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -17416,6 +19202,13 @@ export namespace Prisma {
     compressionPercent?: SortOrder
     errorMessage?: SortOrder
     retryCount?: SortOrder
+    workerId?: SortOrder
+    leaseToken?: SortOrder
+    leaseExpiresAt?: SortOrder
+    heartbeatAt?: SortOrder
+    nextRunAt?: SortOrder
+    maxRetries?: SortOrder
+    lastErrorAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -17427,6 +19220,7 @@ export namespace Prisma {
     savedBytes?: SortOrder
     compressionPercent?: SortOrder
     retryCount?: SortOrder
+    maxRetries?: SortOrder
   }
 
   export type EnumJobStatusWithAggregatesFilter<$PrismaModel = never> = {
@@ -17724,6 +19518,13 @@ export namespace Prisma {
     not?: NestedEnumSubscriptionStatusFilter<$PrismaModel> | $Enums.SubscriptionStatus
   }
 
+  export type EnumPlanTierNullableFilter<$PrismaModel = never> = {
+    equals?: $Enums.PlanTier | EnumPlanTierFieldRefInput<$PrismaModel> | null
+    in?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumPlanTierNullableFilter<$PrismaModel> | $Enums.PlanTier | null
+  }
+
   export type SubscriptionCountOrderByAggregateInput = {
     id?: SortOrder
     shopId?: SortOrder
@@ -17736,6 +19537,10 @@ export namespace Prisma {
     currentPeriodEnd?: SortOrder
     activatedAt?: SortOrder
     cancelledAt?: SortOrder
+    pendingPlan?: SortOrder
+    pendingShopifySubscriptionId?: SortOrder
+    shopifyEventUpdatedAt?: SortOrder
+    lastSyncedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -17756,6 +19561,10 @@ export namespace Prisma {
     currentPeriodEnd?: SortOrder
     activatedAt?: SortOrder
     cancelledAt?: SortOrder
+    pendingPlan?: SortOrder
+    pendingShopifySubscriptionId?: SortOrder
+    shopifyEventUpdatedAt?: SortOrder
+    lastSyncedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -17772,6 +19581,10 @@ export namespace Prisma {
     currentPeriodEnd?: SortOrder
     activatedAt?: SortOrder
     cancelledAt?: SortOrder
+    pendingPlan?: SortOrder
+    pendingShopifySubscriptionId?: SortOrder
+    shopifyEventUpdatedAt?: SortOrder
+    lastSyncedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -17798,6 +19611,102 @@ export namespace Prisma {
     _count?: NestedIntFilter<$PrismaModel>
     _min?: NestedEnumSubscriptionStatusFilter<$PrismaModel>
     _max?: NestedEnumSubscriptionStatusFilter<$PrismaModel>
+  }
+
+  export type EnumPlanTierNullableWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: $Enums.PlanTier | EnumPlanTierFieldRefInput<$PrismaModel> | null
+    in?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumPlanTierNullableWithAggregatesFilter<$PrismaModel> | $Enums.PlanTier | null
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedEnumPlanTierNullableFilter<$PrismaModel>
+    _max?: NestedEnumPlanTierNullableFilter<$PrismaModel>
+  }
+  export type JsonNullableFilter<$PrismaModel = never> =
+    | PatchUndefined<
+        Either<Required<JsonNullableFilterBase<$PrismaModel>>, Exclude<keyof Required<JsonNullableFilterBase<$PrismaModel>>, 'path'>>,
+        Required<JsonNullableFilterBase<$PrismaModel>>
+      >
+    | OptionalFlat<Omit<Required<JsonNullableFilterBase<$PrismaModel>>, 'path'>>
+
+  export type JsonNullableFilterBase<$PrismaModel = never> = {
+    equals?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    path?: string[]
+    mode?: QueryMode | EnumQueryModeFieldRefInput<$PrismaModel>
+    string_contains?: string | StringFieldRefInput<$PrismaModel>
+    string_starts_with?: string | StringFieldRefInput<$PrismaModel>
+    string_ends_with?: string | StringFieldRefInput<$PrismaModel>
+    array_starts_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_ends_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_contains?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    lt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    lte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    not?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+  }
+
+  export type BillingEventCountOrderByAggregateInput = {
+    id?: SortOrder
+    shopId?: SortOrder
+    webhookDeliveryId?: SortOrder
+    topic?: SortOrder
+    shopifySubscriptionId?: SortOrder
+    plan?: SortOrder
+    status?: SortOrder
+    eventOccurredAt?: SortOrder
+    payloadSummary?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type BillingEventMaxOrderByAggregateInput = {
+    id?: SortOrder
+    shopId?: SortOrder
+    webhookDeliveryId?: SortOrder
+    topic?: SortOrder
+    shopifySubscriptionId?: SortOrder
+    plan?: SortOrder
+    status?: SortOrder
+    eventOccurredAt?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type BillingEventMinOrderByAggregateInput = {
+    id?: SortOrder
+    shopId?: SortOrder
+    webhookDeliveryId?: SortOrder
+    topic?: SortOrder
+    shopifySubscriptionId?: SortOrder
+    plan?: SortOrder
+    status?: SortOrder
+    eventOccurredAt?: SortOrder
+    createdAt?: SortOrder
+  }
+  export type JsonNullableWithAggregatesFilter<$PrismaModel = never> =
+    | PatchUndefined<
+        Either<Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>, Exclude<keyof Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>, 'path'>>,
+        Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>
+      >
+    | OptionalFlat<Omit<Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>, 'path'>>
+
+  export type JsonNullableWithAggregatesFilterBase<$PrismaModel = never> = {
+    equals?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    path?: string[]
+    mode?: QueryMode | EnumQueryModeFieldRefInput<$PrismaModel>
+    string_contains?: string | StringFieldRefInput<$PrismaModel>
+    string_starts_with?: string | StringFieldRefInput<$PrismaModel>
+    string_ends_with?: string | StringFieldRefInput<$PrismaModel>
+    array_starts_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_ends_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_contains?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    lt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    lte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    not?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedJsonNullableFilter<$PrismaModel>
+    _max?: NestedJsonNullableFilter<$PrismaModel>
   }
 
   export type StringFieldUpdateOperationsInput = {
@@ -17865,6 +19774,13 @@ export namespace Prisma {
     connect?: SubscriptionWhereUniqueInput
   }
 
+  export type BillingEventCreateNestedManyWithoutShopInput = {
+    create?: XOR<BillingEventCreateWithoutShopInput, BillingEventUncheckedCreateWithoutShopInput> | BillingEventCreateWithoutShopInput[] | BillingEventUncheckedCreateWithoutShopInput[]
+    connectOrCreate?: BillingEventCreateOrConnectWithoutShopInput | BillingEventCreateOrConnectWithoutShopInput[]
+    createMany?: BillingEventCreateManyShopInputEnvelope
+    connect?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+  }
+
   export type ImageUncheckedCreateNestedManyWithoutShopInput = {
     create?: XOR<ImageCreateWithoutShopInput, ImageUncheckedCreateWithoutShopInput> | ImageCreateWithoutShopInput[] | ImageUncheckedCreateWithoutShopInput[]
     connectOrCreate?: ImageCreateOrConnectWithoutShopInput | ImageCreateOrConnectWithoutShopInput[]
@@ -17896,6 +19812,13 @@ export namespace Prisma {
     create?: XOR<SubscriptionCreateWithoutShopInput, SubscriptionUncheckedCreateWithoutShopInput>
     connectOrCreate?: SubscriptionCreateOrConnectWithoutShopInput
     connect?: SubscriptionWhereUniqueInput
+  }
+
+  export type BillingEventUncheckedCreateNestedManyWithoutShopInput = {
+    create?: XOR<BillingEventCreateWithoutShopInput, BillingEventUncheckedCreateWithoutShopInput> | BillingEventCreateWithoutShopInput[] | BillingEventUncheckedCreateWithoutShopInput[]
+    connectOrCreate?: BillingEventCreateOrConnectWithoutShopInput | BillingEventCreateOrConnectWithoutShopInput[]
+    createMany?: BillingEventCreateManyShopInputEnvelope
+    connect?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
   }
 
   export type ImageUpdateManyWithoutShopNestedInput = {
@@ -17960,6 +19883,20 @@ export namespace Prisma {
     update?: XOR<XOR<SubscriptionUpdateToOneWithWhereWithoutShopInput, SubscriptionUpdateWithoutShopInput>, SubscriptionUncheckedUpdateWithoutShopInput>
   }
 
+  export type BillingEventUpdateManyWithoutShopNestedInput = {
+    create?: XOR<BillingEventCreateWithoutShopInput, BillingEventUncheckedCreateWithoutShopInput> | BillingEventCreateWithoutShopInput[] | BillingEventUncheckedCreateWithoutShopInput[]
+    connectOrCreate?: BillingEventCreateOrConnectWithoutShopInput | BillingEventCreateOrConnectWithoutShopInput[]
+    upsert?: BillingEventUpsertWithWhereUniqueWithoutShopInput | BillingEventUpsertWithWhereUniqueWithoutShopInput[]
+    createMany?: BillingEventCreateManyShopInputEnvelope
+    set?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    disconnect?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    delete?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    connect?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    update?: BillingEventUpdateWithWhereUniqueWithoutShopInput | BillingEventUpdateWithWhereUniqueWithoutShopInput[]
+    updateMany?: BillingEventUpdateManyWithWhereWithoutShopInput | BillingEventUpdateManyWithWhereWithoutShopInput[]
+    deleteMany?: BillingEventScalarWhereInput | BillingEventScalarWhereInput[]
+  }
+
   export type ImageUncheckedUpdateManyWithoutShopNestedInput = {
     create?: XOR<ImageCreateWithoutShopInput, ImageUncheckedCreateWithoutShopInput> | ImageCreateWithoutShopInput[] | ImageUncheckedCreateWithoutShopInput[]
     connectOrCreate?: ImageCreateOrConnectWithoutShopInput | ImageCreateOrConnectWithoutShopInput[]
@@ -18020,6 +19957,20 @@ export namespace Prisma {
     delete?: SubscriptionWhereInput | boolean
     connect?: SubscriptionWhereUniqueInput
     update?: XOR<XOR<SubscriptionUpdateToOneWithWhereWithoutShopInput, SubscriptionUpdateWithoutShopInput>, SubscriptionUncheckedUpdateWithoutShopInput>
+  }
+
+  export type BillingEventUncheckedUpdateManyWithoutShopNestedInput = {
+    create?: XOR<BillingEventCreateWithoutShopInput, BillingEventUncheckedCreateWithoutShopInput> | BillingEventCreateWithoutShopInput[] | BillingEventUncheckedCreateWithoutShopInput[]
+    connectOrCreate?: BillingEventCreateOrConnectWithoutShopInput | BillingEventCreateOrConnectWithoutShopInput[]
+    upsert?: BillingEventUpsertWithWhereUniqueWithoutShopInput | BillingEventUpsertWithWhereUniqueWithoutShopInput[]
+    createMany?: BillingEventCreateManyShopInputEnvelope
+    set?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    disconnect?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    delete?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    connect?: BillingEventWhereUniqueInput | BillingEventWhereUniqueInput[]
+    update?: BillingEventUpdateWithWhereUniqueWithoutShopInput | BillingEventUpdateWithWhereUniqueWithoutShopInput[]
+    updateMany?: BillingEventUpdateManyWithWhereWithoutShopInput | BillingEventUpdateManyWithWhereWithoutShopInput[]
+    deleteMany?: BillingEventScalarWhereInput | BillingEventScalarWhereInput[]
   }
 
   export type ImageCreateNestedManyWithoutProductInput = {
@@ -18304,12 +20255,30 @@ export namespace Prisma {
     set?: $Enums.SubscriptionStatus
   }
 
+  export type NullableEnumPlanTierFieldUpdateOperationsInput = {
+    set?: $Enums.PlanTier | null
+  }
+
   export type ShopUpdateOneRequiredWithoutSubscriptionNestedInput = {
     create?: XOR<ShopCreateWithoutSubscriptionInput, ShopUncheckedCreateWithoutSubscriptionInput>
     connectOrCreate?: ShopCreateOrConnectWithoutSubscriptionInput
     upsert?: ShopUpsertWithoutSubscriptionInput
     connect?: ShopWhereUniqueInput
     update?: XOR<XOR<ShopUpdateToOneWithWhereWithoutSubscriptionInput, ShopUpdateWithoutSubscriptionInput>, ShopUncheckedUpdateWithoutSubscriptionInput>
+  }
+
+  export type ShopCreateNestedOneWithoutBillingEventsInput = {
+    create?: XOR<ShopCreateWithoutBillingEventsInput, ShopUncheckedCreateWithoutBillingEventsInput>
+    connectOrCreate?: ShopCreateOrConnectWithoutBillingEventsInput
+    connect?: ShopWhereUniqueInput
+  }
+
+  export type ShopUpdateOneRequiredWithoutBillingEventsNestedInput = {
+    create?: XOR<ShopCreateWithoutBillingEventsInput, ShopUncheckedCreateWithoutBillingEventsInput>
+    connectOrCreate?: ShopCreateOrConnectWithoutBillingEventsInput
+    upsert?: ShopUpsertWithoutBillingEventsInput
+    connect?: ShopWhereUniqueInput
+    update?: XOR<XOR<ShopUpdateToOneWithWhereWithoutBillingEventsInput, ShopUpdateWithoutBillingEventsInput>, ShopUncheckedUpdateWithoutBillingEventsInput>
   }
 
   export type NestedStringFilter<$PrismaModel = never> = {
@@ -18650,6 +20619,13 @@ export namespace Prisma {
     not?: NestedEnumSubscriptionStatusFilter<$PrismaModel> | $Enums.SubscriptionStatus
   }
 
+  export type NestedEnumPlanTierNullableFilter<$PrismaModel = never> = {
+    equals?: $Enums.PlanTier | EnumPlanTierFieldRefInput<$PrismaModel> | null
+    in?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumPlanTierNullableFilter<$PrismaModel> | $Enums.PlanTier | null
+  }
+
   export type NestedEnumPlanTierWithAggregatesFilter<$PrismaModel = never> = {
     equals?: $Enums.PlanTier | EnumPlanTierFieldRefInput<$PrismaModel>
     in?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel>
@@ -18668,6 +20644,39 @@ export namespace Prisma {
     _count?: NestedIntFilter<$PrismaModel>
     _min?: NestedEnumSubscriptionStatusFilter<$PrismaModel>
     _max?: NestedEnumSubscriptionStatusFilter<$PrismaModel>
+  }
+
+  export type NestedEnumPlanTierNullableWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: $Enums.PlanTier | EnumPlanTierFieldRefInput<$PrismaModel> | null
+    in?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.PlanTier[] | ListEnumPlanTierFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumPlanTierNullableWithAggregatesFilter<$PrismaModel> | $Enums.PlanTier | null
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedEnumPlanTierNullableFilter<$PrismaModel>
+    _max?: NestedEnumPlanTierNullableFilter<$PrismaModel>
+  }
+  export type NestedJsonNullableFilter<$PrismaModel = never> =
+    | PatchUndefined<
+        Either<Required<NestedJsonNullableFilterBase<$PrismaModel>>, Exclude<keyof Required<NestedJsonNullableFilterBase<$PrismaModel>>, 'path'>>,
+        Required<NestedJsonNullableFilterBase<$PrismaModel>>
+      >
+    | OptionalFlat<Omit<Required<NestedJsonNullableFilterBase<$PrismaModel>>, 'path'>>
+
+  export type NestedJsonNullableFilterBase<$PrismaModel = never> = {
+    equals?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    path?: string[]
+    mode?: QueryMode | EnumQueryModeFieldRefInput<$PrismaModel>
+    string_contains?: string | StringFieldRefInput<$PrismaModel>
+    string_starts_with?: string | StringFieldRefInput<$PrismaModel>
+    string_ends_with?: string | StringFieldRefInput<$PrismaModel>
+    array_starts_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_ends_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_contains?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    lt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    lte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    not?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
   }
 
   export type ImageCreateWithoutShopInput = {
@@ -18747,6 +20756,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     image: ImageCreateNestedOneWithoutOptimizationJobsInput
@@ -18768,6 +20784,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -18868,6 +20891,10 @@ export namespace Prisma {
     currentPeriodEnd?: Date | string | null
     activatedAt?: Date | string | null
     cancelledAt?: Date | string | null
+    pendingPlan?: $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: string | null
+    shopifyEventUpdatedAt?: Date | string | null
+    lastSyncedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -18883,6 +20910,10 @@ export namespace Prisma {
     currentPeriodEnd?: Date | string | null
     activatedAt?: Date | string | null
     cancelledAt?: Date | string | null
+    pendingPlan?: $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: string | null
+    shopifyEventUpdatedAt?: Date | string | null
+    lastSyncedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -18890,6 +20921,40 @@ export namespace Prisma {
   export type SubscriptionCreateOrConnectWithoutShopInput = {
     where: SubscriptionWhereUniqueInput
     create: XOR<SubscriptionCreateWithoutShopInput, SubscriptionUncheckedCreateWithoutShopInput>
+  }
+
+  export type BillingEventCreateWithoutShopInput = {
+    id?: string
+    webhookDeliveryId?: string | null
+    topic: string
+    shopifySubscriptionId?: string | null
+    plan?: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt?: Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: Date | string
+  }
+
+  export type BillingEventUncheckedCreateWithoutShopInput = {
+    id?: string
+    webhookDeliveryId?: string | null
+    topic: string
+    shopifySubscriptionId?: string | null
+    plan?: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt?: Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: Date | string
+  }
+
+  export type BillingEventCreateOrConnectWithoutShopInput = {
+    where: BillingEventWhereUniqueInput
+    create: XOR<BillingEventCreateWithoutShopInput, BillingEventUncheckedCreateWithoutShopInput>
+  }
+
+  export type BillingEventCreateManyShopInputEnvelope = {
+    data: BillingEventCreateManyShopInput | BillingEventCreateManyShopInput[]
+    skipDuplicates?: boolean
   }
 
   export type ImageUpsertWithWhereUniqueWithoutShopInput = {
@@ -18973,6 +21038,13 @@ export namespace Prisma {
     compressionPercent?: FloatNullableFilter<"OptimizationJob"> | number | null
     errorMessage?: StringNullableFilter<"OptimizationJob"> | string | null
     retryCount?: IntFilter<"OptimizationJob"> | number
+    workerId?: StringNullableFilter<"OptimizationJob"> | string | null
+    leaseToken?: StringNullableFilter<"OptimizationJob"> | string | null
+    leaseExpiresAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    heartbeatAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    nextRunAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
+    maxRetries?: IntFilter<"OptimizationJob"> | number
+    lastErrorAt?: DateTimeNullableFilter<"OptimizationJob"> | Date | string | null
     createdAt?: DateTimeFilter<"OptimizationJob"> | Date | string
     updatedAt?: DateTimeFilter<"OptimizationJob"> | Date | string
   }
@@ -19072,6 +21144,10 @@ export namespace Prisma {
     currentPeriodEnd?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     activatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     cancelledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    pendingPlan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    shopifyEventUpdatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    lastSyncedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -19087,8 +21163,44 @@ export namespace Prisma {
     currentPeriodEnd?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     activatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     cancelledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    pendingPlan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    pendingShopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    shopifyEventUpdatedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    lastSyncedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type BillingEventUpsertWithWhereUniqueWithoutShopInput = {
+    where: BillingEventWhereUniqueInput
+    update: XOR<BillingEventUpdateWithoutShopInput, BillingEventUncheckedUpdateWithoutShopInput>
+    create: XOR<BillingEventCreateWithoutShopInput, BillingEventUncheckedCreateWithoutShopInput>
+  }
+
+  export type BillingEventUpdateWithWhereUniqueWithoutShopInput = {
+    where: BillingEventWhereUniqueInput
+    data: XOR<BillingEventUpdateWithoutShopInput, BillingEventUncheckedUpdateWithoutShopInput>
+  }
+
+  export type BillingEventUpdateManyWithWhereWithoutShopInput = {
+    where: BillingEventScalarWhereInput
+    data: XOR<BillingEventUpdateManyMutationInput, BillingEventUncheckedUpdateManyWithoutShopInput>
+  }
+
+  export type BillingEventScalarWhereInput = {
+    AND?: BillingEventScalarWhereInput | BillingEventScalarWhereInput[]
+    OR?: BillingEventScalarWhereInput[]
+    NOT?: BillingEventScalarWhereInput | BillingEventScalarWhereInput[]
+    id?: StringFilter<"BillingEvent"> | string
+    shopId?: StringFilter<"BillingEvent"> | string
+    webhookDeliveryId?: StringNullableFilter<"BillingEvent"> | string | null
+    topic?: StringFilter<"BillingEvent"> | string
+    shopifySubscriptionId?: StringNullableFilter<"BillingEvent"> | string | null
+    plan?: EnumPlanTierNullableFilter<"BillingEvent"> | $Enums.PlanTier | null
+    status?: StringFilter<"BillingEvent"> | string
+    eventOccurredAt?: DateTimeNullableFilter<"BillingEvent"> | Date | string | null
+    payloadSummary?: JsonNullableFilter<"BillingEvent">
+    createdAt?: DateTimeFilter<"BillingEvent"> | Date | string
   }
 
   export type ImageCreateWithoutProductInput = {
@@ -19168,6 +21280,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     image: ImageCreateNestedOneWithoutOptimizationJobsInput
@@ -19189,6 +21308,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -19220,6 +21346,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobCreateNestedManyWithoutShopInput
     settings?: ShopSettingsCreateNestedOneWithoutShopInput
     subscription?: SubscriptionCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventCreateNestedManyWithoutShopInput
   }
 
   export type ShopUncheckedCreateWithoutProductsInput = {
@@ -19239,6 +21366,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUncheckedCreateNestedManyWithoutShopInput
     settings?: ShopSettingsUncheckedCreateNestedOneWithoutShopInput
     subscription?: SubscriptionUncheckedCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventUncheckedCreateNestedManyWithoutShopInput
   }
 
   export type ShopCreateOrConnectWithoutProductsInput = {
@@ -19306,6 +21434,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUpdateManyWithoutShopNestedInput
   }
 
   export type ShopUncheckedUpdateWithoutProductsInput = {
@@ -19325,6 +21454,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUncheckedUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUncheckedUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUncheckedUpdateManyWithoutShopNestedInput
   }
 
   export type ProductCreateWithoutImagesInput = {
@@ -19381,6 +21511,7 @@ export namespace Prisma {
     products?: ProductCreateNestedManyWithoutShopInput
     settings?: ShopSettingsCreateNestedOneWithoutShopInput
     subscription?: SubscriptionCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventCreateNestedManyWithoutShopInput
   }
 
   export type ShopUncheckedCreateWithoutImagesInput = {
@@ -19400,6 +21531,7 @@ export namespace Prisma {
     products?: ProductUncheckedCreateNestedManyWithoutShopInput
     settings?: ShopSettingsUncheckedCreateNestedOneWithoutShopInput
     subscription?: SubscriptionUncheckedCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventUncheckedCreateNestedManyWithoutShopInput
   }
 
   export type ShopCreateOrConnectWithoutImagesInput = {
@@ -19420,6 +21552,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     product: ProductCreateNestedOneWithoutOptimizationJobsInput
@@ -19441,6 +21580,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -19526,6 +21672,7 @@ export namespace Prisma {
     products?: ProductUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUpdateManyWithoutShopNestedInput
   }
 
   export type ShopUncheckedUpdateWithoutImagesInput = {
@@ -19545,6 +21692,7 @@ export namespace Prisma {
     products?: ProductUncheckedUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUncheckedUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUncheckedUpdateManyWithoutShopNestedInput
   }
 
   export type OptimizationJobUpsertWithWhereUniqueWithoutImageInput = {
@@ -19676,6 +21824,7 @@ export namespace Prisma {
     products?: ProductCreateNestedManyWithoutShopInput
     settings?: ShopSettingsCreateNestedOneWithoutShopInput
     subscription?: SubscriptionCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventCreateNestedManyWithoutShopInput
   }
 
   export type ShopUncheckedCreateWithoutOptimizationJobsInput = {
@@ -19695,6 +21844,7 @@ export namespace Prisma {
     products?: ProductUncheckedCreateNestedManyWithoutShopInput
     settings?: ShopSettingsUncheckedCreateNestedOneWithoutShopInput
     subscription?: SubscriptionUncheckedCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventUncheckedCreateNestedManyWithoutShopInput
   }
 
   export type ShopCreateOrConnectWithoutOptimizationJobsInput = {
@@ -19838,6 +21988,7 @@ export namespace Prisma {
     products?: ProductUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUpdateManyWithoutShopNestedInput
   }
 
   export type ShopUncheckedUpdateWithoutOptimizationJobsInput = {
@@ -19857,6 +22008,7 @@ export namespace Prisma {
     products?: ProductUncheckedUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
     subscription?: SubscriptionUncheckedUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUncheckedUpdateManyWithoutShopNestedInput
   }
 
   export type ShopCreateWithoutSettingsInput = {
@@ -19876,6 +22028,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobCreateNestedManyWithoutShopInput
     products?: ProductCreateNestedManyWithoutShopInput
     subscription?: SubscriptionCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventCreateNestedManyWithoutShopInput
   }
 
   export type ShopUncheckedCreateWithoutSettingsInput = {
@@ -19895,6 +22048,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUncheckedCreateNestedManyWithoutShopInput
     products?: ProductUncheckedCreateNestedManyWithoutShopInput
     subscription?: SubscriptionUncheckedCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventUncheckedCreateNestedManyWithoutShopInput
   }
 
   export type ShopCreateOrConnectWithoutSettingsInput = {
@@ -19930,6 +22084,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUpdateManyWithoutShopNestedInput
     products?: ProductUpdateManyWithoutShopNestedInput
     subscription?: SubscriptionUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUpdateManyWithoutShopNestedInput
   }
 
   export type ShopUncheckedUpdateWithoutSettingsInput = {
@@ -19949,6 +22104,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUncheckedUpdateManyWithoutShopNestedInput
     products?: ProductUncheckedUpdateManyWithoutShopNestedInput
     subscription?: SubscriptionUncheckedUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUncheckedUpdateManyWithoutShopNestedInput
   }
 
   export type ShopCreateWithoutSubscriptionInput = {
@@ -19968,6 +22124,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobCreateNestedManyWithoutShopInput
     products?: ProductCreateNestedManyWithoutShopInput
     settings?: ShopSettingsCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventCreateNestedManyWithoutShopInput
   }
 
   export type ShopUncheckedCreateWithoutSubscriptionInput = {
@@ -19987,6 +22144,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUncheckedCreateNestedManyWithoutShopInput
     products?: ProductUncheckedCreateNestedManyWithoutShopInput
     settings?: ShopSettingsUncheckedCreateNestedOneWithoutShopInput
+    billingEvents?: BillingEventUncheckedCreateNestedManyWithoutShopInput
   }
 
   export type ShopCreateOrConnectWithoutSubscriptionInput = {
@@ -20022,6 +22180,7 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUpdateManyWithoutShopNestedInput
     products?: ProductUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUpdateManyWithoutShopNestedInput
   }
 
   export type ShopUncheckedUpdateWithoutSubscriptionInput = {
@@ -20041,6 +22200,103 @@ export namespace Prisma {
     optimizationJobs?: OptimizationJobUncheckedUpdateManyWithoutShopNestedInput
     products?: ProductUncheckedUpdateManyWithoutShopNestedInput
     settings?: ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
+    billingEvents?: BillingEventUncheckedUpdateManyWithoutShopNestedInput
+  }
+
+  export type ShopCreateWithoutBillingEventsInput = {
+    id?: string
+    shopifyDomain: string
+    shopifyShopId?: string | null
+    name?: string | null
+    email?: string | null
+    currencyCode?: string | null
+    timezone?: string | null
+    installed?: boolean
+    installedAt?: Date | string
+    uninstalledAt?: Date | string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    images?: ImageCreateNestedManyWithoutShopInput
+    optimizationJobs?: OptimizationJobCreateNestedManyWithoutShopInput
+    products?: ProductCreateNestedManyWithoutShopInput
+    settings?: ShopSettingsCreateNestedOneWithoutShopInput
+    subscription?: SubscriptionCreateNestedOneWithoutShopInput
+  }
+
+  export type ShopUncheckedCreateWithoutBillingEventsInput = {
+    id?: string
+    shopifyDomain: string
+    shopifyShopId?: string | null
+    name?: string | null
+    email?: string | null
+    currencyCode?: string | null
+    timezone?: string | null
+    installed?: boolean
+    installedAt?: Date | string
+    uninstalledAt?: Date | string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    images?: ImageUncheckedCreateNestedManyWithoutShopInput
+    optimizationJobs?: OptimizationJobUncheckedCreateNestedManyWithoutShopInput
+    products?: ProductUncheckedCreateNestedManyWithoutShopInput
+    settings?: ShopSettingsUncheckedCreateNestedOneWithoutShopInput
+    subscription?: SubscriptionUncheckedCreateNestedOneWithoutShopInput
+  }
+
+  export type ShopCreateOrConnectWithoutBillingEventsInput = {
+    where: ShopWhereUniqueInput
+    create: XOR<ShopCreateWithoutBillingEventsInput, ShopUncheckedCreateWithoutBillingEventsInput>
+  }
+
+  export type ShopUpsertWithoutBillingEventsInput = {
+    update: XOR<ShopUpdateWithoutBillingEventsInput, ShopUncheckedUpdateWithoutBillingEventsInput>
+    create: XOR<ShopCreateWithoutBillingEventsInput, ShopUncheckedCreateWithoutBillingEventsInput>
+    where?: ShopWhereInput
+  }
+
+  export type ShopUpdateToOneWithWhereWithoutBillingEventsInput = {
+    where?: ShopWhereInput
+    data: XOR<ShopUpdateWithoutBillingEventsInput, ShopUncheckedUpdateWithoutBillingEventsInput>
+  }
+
+  export type ShopUpdateWithoutBillingEventsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    shopifyDomain?: StringFieldUpdateOperationsInput | string
+    shopifyShopId?: NullableStringFieldUpdateOperationsInput | string | null
+    name?: NullableStringFieldUpdateOperationsInput | string | null
+    email?: NullableStringFieldUpdateOperationsInput | string | null
+    currencyCode?: NullableStringFieldUpdateOperationsInput | string | null
+    timezone?: NullableStringFieldUpdateOperationsInput | string | null
+    installed?: BoolFieldUpdateOperationsInput | boolean
+    installedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    uninstalledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    images?: ImageUpdateManyWithoutShopNestedInput
+    optimizationJobs?: OptimizationJobUpdateManyWithoutShopNestedInput
+    products?: ProductUpdateManyWithoutShopNestedInput
+    settings?: ShopSettingsUpdateOneWithoutShopNestedInput
+    subscription?: SubscriptionUpdateOneWithoutShopNestedInput
+  }
+
+  export type ShopUncheckedUpdateWithoutBillingEventsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    shopifyDomain?: StringFieldUpdateOperationsInput | string
+    shopifyShopId?: NullableStringFieldUpdateOperationsInput | string | null
+    name?: NullableStringFieldUpdateOperationsInput | string | null
+    email?: NullableStringFieldUpdateOperationsInput | string | null
+    currencyCode?: NullableStringFieldUpdateOperationsInput | string | null
+    timezone?: NullableStringFieldUpdateOperationsInput | string | null
+    installed?: BoolFieldUpdateOperationsInput | boolean
+    installedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    uninstalledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    images?: ImageUncheckedUpdateManyWithoutShopNestedInput
+    optimizationJobs?: OptimizationJobUncheckedUpdateManyWithoutShopNestedInput
+    products?: ProductUncheckedUpdateManyWithoutShopNestedInput
+    settings?: ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
+    subscription?: SubscriptionUncheckedUpdateOneWithoutShopNestedInput
   }
 
   export type ImageCreateManyShopInput = {
@@ -20084,6 +22340,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -20100,6 +22363,18 @@ export namespace Prisma {
     imageCount?: number
     createdAt?: Date | string
     updatedAt?: Date | string
+  }
+
+  export type BillingEventCreateManyShopInput = {
+    id?: string
+    webhookDeliveryId?: string | null
+    topic: string
+    shopifySubscriptionId?: string | null
+    plan?: $Enums.PlanTier | null
+    status: string
+    eventOccurredAt?: Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: Date | string
   }
 
   export type ImageUpdateWithoutShopInput = {
@@ -20195,6 +22470,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     image?: ImageUpdateOneRequiredWithoutOptimizationJobsNestedInput
@@ -20216,6 +22498,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -20235,6 +22524,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -20285,6 +22581,42 @@ export namespace Prisma {
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
 
+  export type BillingEventUpdateWithoutShopInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type BillingEventUncheckedUpdateWithoutShopInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type BillingEventUncheckedUpdateManyWithoutShopInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    webhookDeliveryId?: NullableStringFieldUpdateOperationsInput | string | null
+    topic?: StringFieldUpdateOperationsInput | string
+    shopifySubscriptionId?: NullableStringFieldUpdateOperationsInput | string | null
+    plan?: NullableEnumPlanTierFieldUpdateOperationsInput | $Enums.PlanTier | null
+    status?: StringFieldUpdateOperationsInput | string
+    eventOccurredAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    payloadSummary?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
   export type ImageCreateManyProductInput = {
     id?: string
     shopId: string
@@ -20326,6 +22658,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -20423,6 +22762,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     image?: ImageUpdateOneRequiredWithoutOptimizationJobsNestedInput
@@ -20444,6 +22790,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -20463,6 +22816,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -20482,6 +22842,13 @@ export namespace Prisma {
     compressionPercent?: number | null
     errorMessage?: string | null
     retryCount?: number
+    workerId?: string | null
+    leaseToken?: string | null
+    leaseExpiresAt?: Date | string | null
+    heartbeatAt?: Date | string | null
+    nextRunAt?: Date | string | null
+    maxRetries?: number
+    lastErrorAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -20499,6 +22866,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     product?: ProductUpdateOneRequiredWithoutOptimizationJobsNestedInput
@@ -20520,6 +22894,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -20539,6 +22920,13 @@ export namespace Prisma {
     compressionPercent?: NullableFloatFieldUpdateOperationsInput | number | null
     errorMessage?: NullableStringFieldUpdateOperationsInput | string | null
     retryCount?: IntFieldUpdateOperationsInput | number
+    workerId?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseToken?: NullableStringFieldUpdateOperationsInput | string | null
+    leaseExpiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    heartbeatAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    nextRunAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    maxRetries?: IntFieldUpdateOperationsInput | number
+    lastErrorAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }

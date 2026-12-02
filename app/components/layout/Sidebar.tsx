@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Images,
@@ -54,6 +54,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [hoveredTab, setHoveredTab] = useState<TabType | "HELP" | null>(null);
 
+  useEffect(() => {
+    if (!isOpen || !onClose) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isOpen, onClose]);
+
   const primaryNavItems: Array<{
     id: TabType;
     label: string;
@@ -103,6 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (onClose) onClose();
           }}
           aria-label={item.label}
+          aria-current={isActive ? "page" : undefined}
           style={{
             display: "flex",
             alignItems: "center",

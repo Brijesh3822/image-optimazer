@@ -1,191 +1,47 @@
 import type { Prisma } from "../generated/prisma";
 import prisma from "../db.server";
-import { optimizeImage } from "./imageOptimizer.server";
+import { optimizeImage, type TargetImageFormat } from "./imageOptimizer.server";
 import { getStoreSettings } from "./settings.server";
+import {
+  getActivePlanConfig,
+  getMonthlyUsage,
+  revalidateWorkerJobPermissions,
+  withShopQuotaLock,
+  type PrismaBillingClient,
+} from "./billing.server";
 import {
   performShopifyStagedUpload,
   updateShopifyFile,
   pollFileUntilReady,
   resolveShopifyMediaId,
 } from "./shopifyFileOptimizer.server";
-import { unauthenticated } from "../shopify.server";
+import { resolveCanonicalImageOptimizationFileId } from "../utils/validation.server";
+import type { ClaimedJobRecord } from "./workerQueue.server";
+import type { JobExecutionContext, JobExecutionOutcome } from "./workerRunner.server";
+import {
+  LeaseLostError,
+  PermanentJobError,
+  ShopifyThrottledError,
+  TransientJobError,
+} from "../utils/workerRetry.server";
+import { composeAbortSignal } from "./shopifyRetry.server";
 
-type QueueJobWithRelations = Prisma.OptimizationJobGetPayload<{
-  include: {
-    image: true;
-    product: true;
-    shop: true;
-  };
-}>;
+export { resolveCanonicalImageOptimizationFileId };
 
 interface QueueAdminContext {
   graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response>;
 }
 
-const activeJobIds = new Set<string>();
-const activeWorkers = new Map<string, number>(); // workerKey -> timestamp started
-
-export interface QueueStatus {
-  isRunning: boolean;
-  activeCount: number;
-}
-
 /**
- * Triggers the background optimization queue processing immediately.
- * Runs asynchronously without blocking the caller.
+ * Resolves an authenticated GraphQL admin client for background worker jobs.
+ * Attempts `shopify.unauthenticated.admin` first, with fallback to offline session stored in Prisma.
  */
-export function triggerOptimizationQueue(shopDomain?: string): void {
-  console.log("[BULK] Starting existing processor");
-  // Fire immediately without blocking
-  processOptimizationQueue(shopDomain).catch((err: unknown) => {
-    const msg = err instanceof Error ? err.message : "Unknown error";
-    console.error(`[BULK] Queue start failed: ${msg}`);
-  });
-}
-
-/**
- * Main queue worker: processes pending OptimizationJobs in FIFO order.
- */
-export async function processOptimizationQueue(shopDomain?: string): Promise<{ processed: number; errors: number }> {
-  const workerKey = shopDomain || "__all__";
-  const workerStart = activeWorkers.get(workerKey);
-  const now = Date.now();
-
-  // If a worker has been running for less than 3 minutes, avoid duplicate worker
-  if (workerStart && now - workerStart < 180000) {
-    console.log(`[Queue] Worker for ${workerKey} already active (running for ${Math.round((now - workerStart) / 1000)}s).`);
-    return { processed: 0, errors: 0 };
-  }
-
-  activeWorkers.set(workerKey, now);
-  console.log("[QUEUE] Processor started");
-  let processedCount = 0;
-  let errorCount = 0;
-
+async function getQueueAdmin(
+  shopDomain: string,
+  signal?: AbortSignal
+): Promise<QueueAdminContext> {
   try {
-    // Recover any stale PROCESSING jobs older than 3 minutes with bounded retries
-    try {
-      const staleThreshold = new Date(Date.now() - 180000);
-      const staleJobs = await prisma.optimizationJob.findMany({
-        where: {
-          status: "PROCESSING",
-          ...(shopDomain ? { shop: { shopifyDomain: shopDomain } } : {}),
-          startedAt: { lt: staleThreshold },
-        },
-      });
-
-      for (const stale of staleJobs) {
-        if (stale.retryCount < 3) {
-          await prisma.optimizationJob.update({
-            where: { id: stale.id },
-            data: {
-              status: "PENDING",
-              retryCount: { increment: 1 },
-              errorMessage: "Recovered from stale processing state.",
-            },
-          });
-        } else {
-          await prisma.optimizationJob.update({
-            where: { id: stale.id },
-            data: {
-              status: "FAILED",
-              completedAt: new Date(),
-              errorMessage: "Job timed out and reached maximum retry limit (3 attempts).",
-            },
-          });
-        }
-      }
-    } catch (cleanErr) {
-      console.warn("[Queue] Error cleaning stale processing jobs:", cleanErr);
-    }
-
-    let hasPendingJobs = true;
-    while (hasPendingJobs) {
-      let pendingJobs: QueueJobWithRelations[] = [];
-      try {
-        // Find batch of PENDING jobs not currently active
-        pendingJobs = await prisma.optimizationJob.findMany({
-          where: {
-            status: "PENDING",
-            id: { notIn: Array.from(activeJobIds) },
-            shop: { installed: true, ...(shopDomain ? { shopifyDomain: shopDomain } : {}) },
-          },
-          include: {
-            image: true,
-            product: true,
-            shop: true,
-          },
-          orderBy: {
-            createdAt: "asc",
-          },
-          take: 5,
-        });
-      } catch (findErr) {
-        console.warn("[Queue] Error querying pending jobs:", findErr instanceof Error ? findErr.message : findErr);
-        hasPendingJobs = false;
-        break;
-      }
-
-      if (pendingJobs.length === 0) {
-        hasPendingJobs = false;
-        break;
-      }
-
-      for (const job of pendingJobs) {
-        console.log(`[QUEUE] Pending job found: ${job.id}`);
-        activeJobIds.add(job.id);
-
-        // Atomic claim: Transition PENDING -> PROCESSING
-        const claimed = await prisma.optimizationJob.updateMany({
-          where: {
-            id: job.id,
-            status: "PENDING",
-          },
-          data: {
-            status: "PROCESSING",
-            startedAt: new Date(),
-          },
-        });
-
-        if (claimed.count === 0) {
-          activeJobIds.delete(job.id);
-          continue;
-        }
-
-        console.log(`[QUEUE] Job claimed: ${job.id}`);
-        console.log(`[QUEUE] PROCESSING`);
-
-        await prisma.image.update({
-          where: { id: job.image.id },
-          data: { status: "PROCESSING" },
-        }).catch(() => {});
-
-        try {
-          await executeOptimizationJob(job);
-          processedCount++;
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : "Unknown error";
-          console.error(`[Queue] Failed to execute job ${job.id}:`, msg);
-          errorCount++;
-        } finally {
-          activeJobIds.delete(job.id);
-        }
-      }
-    }
-  } finally {
-    activeWorkers.delete(workerKey);
-  }
-
-  return { processed: processedCount, errors: errorCount };
-}
-
-/**
- * Resolves an authenticated GraphQL admin client for background jobs.
- * Attempts shopify.unauthenticated.admin first, with automatic fallback
- * to offline session stored in Prisma database.
- */
-async function getQueueAdmin(shopDomain: string): Promise<QueueAdminContext> {
-  try {
+    const { unauthenticated } = await import("../shopify.server");
     const auth = await unauthenticated.admin(shopDomain);
     if (auth?.admin) {
       return auth.admin;
@@ -195,7 +51,6 @@ async function getQueueAdmin(shopDomain: string): Promise<QueueAdminContext> {
     console.warn(`[Queue] unauthenticated.admin lookup failed for ${shopDomain}:`, msg);
   }
 
-  // Fallback to offline session in database, or any valid session for this shop
   let sessionRecord = await prisma.session.findFirst({
     where: { shop: shopDomain, isOnline: false },
     orderBy: { updatedAt: "desc" },
@@ -209,362 +64,222 @@ async function getQueueAdmin(shopDomain: string): Promise<QueueAdminContext> {
   }
 
   if (sessionRecord?.accessToken) {
+    console.warn(`[Queue] Using DB offline token HTTP fallback for ${shopDomain}; unauthenticated.admin lookup was unavailable.`);
     return {
       graphql: async (query: string, options?: { variables?: Record<string, unknown> }) => {
-        const response = await fetch(`https://${shopDomain}/admin/api/2026-07/graphql.json`, {
-          method: "POST",
-          headers: {
-            "X-Shopify-Access-Token": sessionRecord!.accessToken,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ query, variables: options?.variables }),
-        });
-        return response;
+        const composed = composeAbortSignal([signal, AbortSignal.timeout(25000)]);
+        try {
+          const response = await fetch(`https://${shopDomain}/admin/api/2026-07/graphql.json`, {
+            method: "POST",
+            signal: composed.signal,
+            headers: {
+              "X-Shopify-Access-Token": sessionRecord!.accessToken,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ query, variables: options?.variables }),
+          });
+          return response;
+        } finally {
+          composed.cleanup();
+        }
       },
     };
   }
 
-  throw new Error(`Shopify admin session and offline token unavailable for shop ${shopDomain}. Please open the app to authenticate.`);
+  throw new PermanentJobError(
+    `Shopify admin session and offline token unavailable for shop ${shopDomain}. Please open the app to authenticate.`,
+    "SHOPIFY_AUTH_UNAVAILABLE"
+  );
 }
 
 /**
- * Executes a single OptimizationJob.
+ * Executes a leased `OptimizationJob` claimed by the persistent worker process.
+ * Performs permission revalidation, compression, lease ownership fencing, staged upload,
+ * Shopify `fileUpdate`, and readiness polling without directly mutating final job state
+ * (all lease-fenced state persistence is handled by `OptimizationWorkerRunner` + `WorkerQueueRepository`).
  */
-async function executeOptimizationJob(job: QueueJobWithRelations): Promise<void> {
-  const { id: jobId, image, shop, product } = job;
+export async function executeClaimedOptimizationJob(
+  job: ClaimedJobRecord,
+  context: JobExecutionContext
+): Promise<JobExecutionOutcome> {
+  const { image, shop, product } = job;
 
-  console.log(`[AUTO-OPTIMIZE] Job claimed`);
-  console.log(`[Queue] Processing Job ${jobId} for image ${image.shopifyImageId} (${shop.shopifyDomain})`);
-  console.log("[OPTIMIZER] Started");
+  if (context.signal.aborted) {
+    throw context.signal.reason instanceof Error
+      ? context.signal.reason
+      : new LeaseLostError(job.id, job.workerId, "Job execution aborted before start.");
+  }
 
-  // 1. Ensure Job and Image are in PROCESSING state (idempotent, respect CANCELLED)
-  const claimResult = await prisma.optimizationJob.updateMany({
-    where: { id: jobId, status: { not: "CANCELLED" } },
-    data: {
-      status: "PROCESSING",
-      startedAt: new Date(),
+  const canonicalFileId = resolveCanonicalImageOptimizationFileId(image);
+  const storeSettings = await getStoreSettings(shop.shopifyDomain);
+  const targetFormat = (job.targetFormat || storeSettings.outputFormat || "webp") as TargetImageFormat;
+  const targetQuality = Math.min(100, Math.max(1, Math.round(job.quality || storeSettings.quality || 80)));
+
+  // 1. Re-validate plan permissions, AVIF entitlement & monthly usage quota before downloading/processing
+  const workerPermCheck = await revalidateWorkerJobPermissions(shop.shopifyDomain, targetFormat);
+  if (!workerPermCheck.allowed) {
+    throw new PermanentJobError(
+      workerPermCheck.reason || "Subscription quota or plan feature restriction reached.",
+      "PLAN_OR_QUOTA_RESTRICTED"
+    );
+  }
+
+  const { planConfig } = workerPermCheck;
+  const configuredResizeWidth = !storeSettings.preserveDimensions
+    ? storeSettings.maxWidth ?? undefined
+    : undefined;
+  const targetWidth =
+    configuredResizeWidth !== undefined
+      ? Math.min(planConfig.maxDimensions, Math.max(1, configuredResizeWidth))
+      : undefined;
+
+  // 2. Download and compress image with Sharp (streaming limits + EXIF rotate + animated check)
+  const optResult = await optimizeImage({
+    imageUrl: image.originalUrl,
+    fileName: image.originalFileName || product.title || "image",
+    options: {
+      format: targetFormat,
+      quality: targetQuality,
+      width: targetWidth,
+      maxFileSizeBytes: planConfig.maxFileSize,
+      maxDimensions: planConfig.maxDimensions,
+      signal: context.signal,
     },
   });
 
-  if (claimResult.count === 0) {
-    console.log(`[Queue] Job ${jobId} was cancelled before execution started, skipping.`);
-    return;
-  }
+  if (!optResult.success) {
+    const isLarger =
+      optResult.reason === "optimized_image_larger" ||
+      optResult.error === "Optimized image is larger than the original image.";
+    const isAnimated = optResult.reason === "animated_image";
 
-  await prisma.image.update({
-    where: { id: image.id },
-    data: {
-      status: "PROCESSING",
-    },
-  }).catch(() => {});
+    if (isLarger || isAnimated) {
+      const skipErrorMsg = isAnimated
+        ? `${optResult.error} (skipped)`
+        : "Optimized file was not smaller than original (skipped).";
 
-  try {
-    const storeSettings = await getStoreSettings(shop.shopifyDomain);
-    const targetFormat = (job.targetFormat || storeSettings.outputFormat || "webp") as "webp" | "jpeg" | "png" | "avif" | "original";
-    const targetQuality = job.quality || storeSettings.quality || 80;
-
-    // 2. Perform image compression with Sharp
-    const optResult = await optimizeImage({
-      imageUrl: image.originalUrl,
-      fileName: image.originalFileName || product?.title || "image",
-      options: {
-        format: targetFormat === "original" ? "webp" : targetFormat,
-        quality: targetQuality,
-      },
-    });
-
-    if (!optResult.success) {
-      const isLarger = optResult.error === "Optimized image is larger than the original image.";
-
-      if (isLarger) {
-        // Skip larger file gracefully
-        await prisma.$transaction([
-          prisma.optimizationJob.update({
-            where: { id: jobId },
-            data: {
-              status: "COMPLETED",
-              completedAt: new Date(),
-              originalSizeBytes: optResult.originalSize || 0,
-              optimizedSizeBytes: optResult.optimizedSize || optResult.originalSize || 0,
-              savedBytes: 0,
-              compressionPercent: 0,
-              errorMessage: "Optimized file was not smaller than original (skipped).",
-            },
-          }),
-          prisma.image.updateMany({
-            where: { id: image.id },
-            data: {
-              status: "OPTIMIZED",
-              originalSizeBytes: optResult.originalSize || 0,
-              optimizedSizeBytes: optResult.optimizedSize || optResult.originalSize || 0,
-              savedBytes: 0,
-              compressionPercent: 0,
-              optimizedAt: new Date(),
-            },
-          }),
-          prisma.imageOptimization.upsert({
-            where: {
-              shop_fileId: {
-                shop: shop.shopifyDomain,
-                fileId: image.shopifyImageId,
-              },
-            },
-            create: {
-              shop: shop.shopifyDomain,
-              fileId: image.shopifyImageId,
-              originalFileName: image.originalFileName || product?.title || "image",
-              originalUrl: image.originalUrl,
-              originalSize: optResult.originalSize || 0,
-              optimizedSize: optResult.optimizedSize || 0,
-              savedBytes: 0,
-              savedPercentage: 0,
-              originalFormat: optResult.originalFormat,
-              status: "RESTORED",
-              errorMessage: "Optimized file was not smaller than original.",
-            },
-            update: {
-              originalSize: optResult.originalSize || 0,
-              optimizedSize: optResult.optimizedSize || 0,
-              savedBytes: 0,
-              savedPercentage: 0,
-              status: "RESTORED",
-              errorMessage: "Optimized file was not smaller than original.",
-            },
-          }),
-        ]);
-        console.log(`[Queue] Job ${jobId} skipped: image already optimal.`);
-        return;
-      }
-
-      throw new Error(optResult.error || "Image compression failed.");
+      return {
+        kind: "skipped",
+        payload: {
+          canonicalFileId,
+          originalFileName: image.originalFileName || product.title || "image",
+          originalUrl: image.originalUrl,
+          originalSize: optResult.originalSize || 0,
+          optimizedSize: optResult.optimizedSize || optResult.originalSize || 0,
+          originalFormat: optResult.originalFormat,
+          skipReasonMessage: skipErrorMsg,
+        },
+      };
     }
 
-    let finalOptimizedUrl = image.originalUrl;
-    let finalWidth = optResult.optimizedWidth;
-    let finalHeight = optResult.optimizedHeight;
-
-    // 3. Upload to Shopify and update the file
-    const admin = await getQueueAdmin(shop.shopifyDomain);
-
-    // Determine the valid Shopify File ID (MediaImage GID)
-    let targetFileId: string | null = null;
-
-    if (image.shopifyMediaId && image.shopifyMediaId.startsWith("gid://shopify/MediaImage/")) {
-      targetFileId = image.shopifyMediaId;
-    } else if (image.shopifyImageId && image.shopifyImageId.startsWith("gid://shopify/MediaImage/")) {
-      targetFileId = image.shopifyImageId;
-    } else if (
-      image.shopifyImageId &&
-      image.shopifyImageId.startsWith("gid://shopify/") &&
-      !image.shopifyImageId.includes("ProductImage")
-    ) {
-      targetFileId = image.shopifyImageId;
-    } else if (
-      image.shopifyMediaId &&
-      image.shopifyMediaId.startsWith("gid://shopify/") &&
-      !image.shopifyMediaId.includes("ProductImage")
-    ) {
-      targetFileId = image.shopifyMediaId;
-    } else {
-      // Resolve MediaImage GID from Shopify GraphQL
-      targetFileId = await resolveShopifyMediaId(
-        admin,
-        product?.shopifyProductId,
-        image.shopifyImageId,
-        image.originalUrl
-      );
-
-      if (targetFileId) {
-        // Save resolved MediaImage ID back to database for future reference
-        await prisma.image.update({
-          where: { id: image.id },
-          data: { shopifyMediaId: targetFileId },
+    if (optResult.retryable) {
+      if (optResult.statusCode === 429) {
+        throw new ShopifyThrottledError(optResult.error, {
+          status: 429,
+          retryAfterMs: optResult.retryAfterMs,
         });
       }
+      throw new TransientJobError(optResult.error, {
+        status: optResult.statusCode,
+        retryAfterMs: optResult.retryAfterMs,
+      });
     }
 
-    if (!targetFileId) {
-      throw new Error(
-        `Could not resolve Shopify MediaImage ID for image ${image.shopifyImageId} (product: ${product?.shopifyProductId}).`
-      );
-    }
-
-    console.log(`[Queue] Uploading optimized image to Shopify storage for ${shop.shopifyDomain}...`);
-    const resourceUrl = await performShopifyStagedUpload(admin, optResult);
-
-    console.log(`[Queue] Updating Shopify File (${targetFileId}) with new optimized asset...`);
-    await updateShopifyFile(admin, targetFileId, resourceUrl, null);
-
-    console.log(`[Queue] Polling Shopify file status until READY for ${targetFileId}...`);
-    const verifiedNode = await pollFileUntilReady(admin, targetFileId);
-
-    if (verifiedNode?.url) {
-      finalOptimizedUrl = verifiedNode.url;
-    } else {
-      finalOptimizedUrl = resourceUrl;
-    }
-    if (verifiedNode?.width) finalWidth = verifiedNode.width;
-    if (verifiedNode?.height) finalHeight = verifiedNode.height;
-
-    // 4. Update Job and Image status to COMPLETED
-    await prisma.$transaction([
-      prisma.optimizationJob.updateMany({
-        where: { id: jobId, status: { not: "CANCELLED" } },
-        data: {
-          status: "COMPLETED",
-          completedAt: new Date(),
-          originalSizeBytes: optResult.originalSize,
-          optimizedSizeBytes: optResult.optimizedSize,
-          savedBytes: optResult.savedBytes,
-          compressionPercent: optResult.savedPercentage,
-          errorMessage: null,
-        },
-      }),
-      prisma.image.updateMany({
-        where: { id: image.id },
-        data: {
-          status: "OPTIMIZED",
-          optimizedUrl: finalOptimizedUrl,
-          originalSizeBytes: optResult.originalSize,
-          optimizedSizeBytes: optResult.optimizedSize,
-          savedBytes: optResult.savedBytes,
-          compressionPercent: optResult.savedPercentage,
-          optimizedWidth: finalWidth,
-          optimizedHeight: finalHeight,
-          optimizedFormat: optResult.optimizedFormat,
-          optimizedAt: new Date(),
-          lastError: null,
-        },
-      }),
-      prisma.imageOptimization.upsert({
-        where: {
-          shop_fileId: {
-            shop: shop.shopifyDomain,
-            fileId: targetFileId,
-          },
-        },
-        create: {
-          shop: shop.shopifyDomain,
-          fileId: targetFileId,
-          originalFileName: optResult.originalFileName || image.originalFileName || product?.title || "image",
-          optimizedFileName: optResult.optimizedFileName,
-          originalUrl: image.originalUrl,
-          optimizedUrl: finalOptimizedUrl,
-          originalSize: optResult.originalSize,
-          optimizedSize: optResult.optimizedSize,
-          savedBytes: optResult.savedBytes,
-          savedPercentage: optResult.savedPercentage,
-          originalFormat: optResult.originalFormat,
-          optimizedFormat: optResult.optimizedFormat,
-          originalWidth: optResult.originalWidth,
-          originalHeight: optResult.originalHeight,
-          optimizedWidth: finalWidth,
-          optimizedHeight: finalHeight,
-          status: "COMPLETED",
-          errorMessage: null,
-        },
-        update: {
-          originalFileName: optResult.originalFileName || image.originalFileName || product?.title || "image",
-          optimizedFileName: optResult.optimizedFileName,
-          optimizedUrl: finalOptimizedUrl,
-          originalSize: optResult.originalSize,
-          optimizedSize: optResult.optimizedSize,
-          savedBytes: optResult.savedBytes,
-          savedPercentage: optResult.savedPercentage,
-          originalFormat: optResult.originalFormat,
-          optimizedFormat: optResult.optimizedFormat,
-          originalWidth: optResult.originalWidth,
-          originalHeight: optResult.originalHeight,
-          optimizedWidth: finalWidth,
-          optimizedHeight: finalHeight,
-          status: "COMPLETED",
-          errorMessage: null,
-        },
-      }),
-    ]);
-
-    console.log("[AUTO-OPTIMIZE] Optimization completed");
-    console.log(`[Queue] Job ${jobId} completed successfully! Saved ${optResult.savedBytes} bytes (${optResult.savedPercentage}%)`);
-    console.log("[OPTIMIZER] Completed");
-    console.log("[QUEUE] COMPLETED");
-  } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : "Optimization failed.";
-    console.error(`[AUTO-OPTIMIZE] Optimization failed\nError: ${errorMsg}`);
-    console.error(`[Queue] Job ${jobId} failed:`, errorMsg);
-
-    await prisma.$transaction([
-      prisma.optimizationJob.updateMany({
-        where: { id: jobId, status: { not: "CANCELLED" } },
-        data: {
-          status: "FAILED",
-          completedAt: new Date(),
-          errorMessage: errorMsg,
-        },
-      }),
-      prisma.image.updateMany({
-        where: { id: image.id },
-        data: {
-          status: "FAILED",
-          lastError: errorMsg,
-        },
-      }),
-      prisma.imageOptimization.upsert({
-        where: {
-          shop_fileId: {
-            shop: shop.shopifyDomain,
-            fileId: image.shopifyImageId,
-          },
-        },
-        create: {
-          shop: shop.shopifyDomain,
-          fileId: image.shopifyImageId,
-          originalFileName: image.originalFileName || product?.title || "image",
-          originalUrl: image.originalUrl,
-          originalSize: image.originalSizeBytes || 0,
-          optimizedSize: image.optimizedSizeBytes || 0,
-          savedBytes: 0,
-          savedPercentage: 0,
-          status: "FAILED",
-          errorMessage: errorMsg,
-        },
-        update: {
-          status: "FAILED",
-          errorMessage: errorMsg,
-        },
-      }),
-    ]);
+    throw new PermanentJobError(optResult.error || "Image compression failed.");
   }
-}
 
-/**
- * Process single next pending job.
- */
-export async function processNextOptimizationJob(shopDomain?: string): Promise<boolean> {
-  const job = await prisma.optimizationJob.findFirst({
-    where: {
-      status: "PENDING",
-      id: { notIn: Array.from(activeJobIds) },
-      ...(shopDomain ? { shop: { shopifyDomain: shopDomain } } : {}),
-    },
-    include: {
-      image: true,
-      product: true,
-      shop: true,
-    },
-    orderBy: {
-      createdAt: "asc",
-    },
-  });
-
-  if (!job) return false;
-
-  activeJobIds.add(job.id);
-  try {
-    await executeOptimizationJob(job);
-    return true;
-  } finally {
-    activeJobIds.delete(job.id);
+  // Verify worker still owns lease before touching Shopify Admin API
+  if (!(await context.ensureLease())) {
+    throw new LeaseLostError(job.id, job.workerId);
   }
+
+  // 3. Resolve Admin client & canonical MediaImage GID
+  const admin = await getQueueAdmin(shop.shopifyDomain, context.signal);
+
+  let targetFileId: string | null = null;
+  if (image.shopifyMediaId && image.shopifyMediaId.startsWith("gid://shopify/MediaImage/")) {
+    targetFileId = image.shopifyMediaId;
+  } else if (image.shopifyImageId && image.shopifyImageId.startsWith("gid://shopify/MediaImage/")) {
+    targetFileId = image.shopifyImageId;
+  } else if (
+    image.shopifyImageId &&
+    image.shopifyImageId.startsWith("gid://shopify/") &&
+    !image.shopifyImageId.includes("ProductImage")
+  ) {
+    targetFileId = image.shopifyImageId;
+  } else if (
+    image.shopifyMediaId &&
+    image.shopifyMediaId.startsWith("gid://shopify/") &&
+    !image.shopifyMediaId.includes("ProductImage")
+  ) {
+    targetFileId = image.shopifyMediaId;
+  } else {
+    targetFileId = await resolveShopifyMediaId(
+      admin,
+      product.shopifyProductId,
+      image.shopifyImageId,
+      image.originalUrl,
+      context.signal,
+      shop.shopifyDomain
+    );
+
+    if (targetFileId) {
+      await prisma.image.updateMany({
+        where: { id: image.id },
+        data: { shopifyMediaId: targetFileId },
+      });
+    }
+  }
+
+  if (!targetFileId) {
+    throw new PermanentJobError(
+      `Could not resolve Shopify MediaImage ID for image ${image.shopifyImageId} (product: ${product.shopifyProductId}).`,
+      "MISSING_MEDIA_IMAGE_ID"
+    );
+  }
+
+  // 4. Staged upload to Shopify storage
+  const resourceUrl = await performShopifyStagedUpload(admin, optResult, context.signal, shop.shopifyDomain);
+
+  // Fence right before mutating live Shopify MediaImage
+  if (!(await context.ensureLease())) {
+    throw new LeaseLostError(job.id, job.workerId);
+  }
+
+  // 5. Update Shopify File and await READY
+  await updateShopifyFile(admin, targetFileId, resourceUrl, null, context.signal, shop.shopifyDomain);
+  const verifiedNode = await pollFileUntilReady(
+    admin,
+    targetFileId,
+    30,
+    1000,
+    context.signal,
+    shop.shopifyDomain
+  );
+
+  const finalOptimizedUrl = verifiedNode?.url || resourceUrl;
+  const finalWidth = verifiedNode?.width || optResult.optimizedWidth;
+  const finalHeight = verifiedNode?.height || optResult.optimizedHeight;
+
+  return {
+    kind: "completed",
+    payload: {
+      targetFileId,
+      optimizedUrl: finalOptimizedUrl,
+      optimizedFileName: optResult.optimizedFileName,
+      optimizedFormat: optResult.optimizedFormat,
+      optimizedWidth: finalWidth,
+      optimizedHeight: finalHeight,
+      optimizedSize: optResult.optimizedSize,
+      originalFileName: optResult.originalFileName || image.originalFileName || product.title || "image",
+      originalFormat: optResult.originalFormat,
+      originalWidth: optResult.originalWidth,
+      originalHeight: optResult.originalHeight,
+      originalSize: optResult.originalSize,
+      savedBytes: optResult.savedBytes,
+      savedPercentage: optResult.savedPercentage,
+    },
+  };
 }
 
 export interface QueueStatistics {
@@ -607,44 +322,75 @@ export async function getQueueStats(shopDomain: string): Promise<QueueStatistics
 }
 
 /**
- * Retries a failed or cancelled OptimizationJob.
+ * Retries a failed or cancelled OptimizationJob under quota lock and plan format checks.
  */
-export async function retryOptimizationJob(jobId: string, shopDomain: string): Promise<{ success: boolean; error?: string }> {
+export async function retryOptimizationJob(
+  jobId: string,
+  shopDomain: string,
+  dbClient?: PrismaBillingClient
+): Promise<{ success: boolean; code?: string; error?: string }> {
   try {
-    const job = await prisma.optimizationJob.findFirst({
-      where: {
-        id: jobId,
-        shop: { shopifyDomain: shopDomain },
-      },
-    });
+    return await withShopQuotaLock(
+      shopDomain,
+      async (tx) => {
+      const job = await tx.optimizationJob.findFirst({
+        where: {
+          id: jobId,
+          shop: { shopifyDomain: shopDomain },
+        },
+      });
 
-    if (!job) {
-      return { success: false, error: "Job not found." };
-    }
+      if (!job) {
+        return { success: false, error: "Job not found." };
+      }
 
-    if (job.retryCount >= 3) {
-      return {
-        success: false,
-        error: "Job has reached maximum retry limit (3 attempts). Please initiate a new optimization.",
-      };
-    }
+      if (job.retryCount >= 3) {
+        return {
+          success: false,
+          error: "Job has reached maximum retry limit (3 attempts). Please initiate a new optimization.",
+        };
+      }
 
-    await prisma.optimizationJob.update({
-      where: { id: jobId },
-      data: {
-        status: "PENDING",
-        errorMessage: null,
-        retryCount: { increment: 1 },
-      },
-    });
+      const [usage, planConfig] = await Promise.all([
+        getMonthlyUsage(shopDomain, tx),
+        getActivePlanConfig(shopDomain, tx),
+      ]);
 
-    await prisma.image.update({
-      where: { id: job.imageId },
-      data: { status: "PENDING", lastError: null },
-    });
+      if (usage.remaining <= 0) {
+        return {
+          success: false,
+          code: "USAGE_LIMIT_EXCEEDED",
+          error: `Monthly optimization limit reached (${usage.used} of ${usage.limit} images used). Please upgrade to retry.`,
+        };
+      }
 
-    triggerOptimizationQueue(shopDomain);
-    return { success: true };
+      const jobFormat = (job.targetFormat || "webp").toLowerCase().trim() as (typeof planConfig.allowedFormats)[number];
+      if (!planConfig.allowedFormats.includes(jobFormat)) {
+        return {
+          success: false,
+          code: "PLAN_UPGRADE_REQUIRED",
+          error: `${jobFormat.toUpperCase()} format is not permitted on the ${planConfig.name} plan.`,
+        };
+      }
+
+      await tx.optimizationJob.update({
+        where: { id: jobId },
+        data: {
+          status: "PENDING",
+          errorMessage: null,
+          retryCount: { increment: 1 },
+        },
+      });
+
+      await tx.image.update({
+        where: { id: job.imageId },
+        data: { status: "PENDING", lastError: null },
+      });
+
+      return { success: true };
+    },
+    dbClient
+    );
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : "Failed to retry job.";
     return { success: false, error };
@@ -652,58 +398,107 @@ export async function retryOptimizationJob(jobId: string, shopDomain: string): P
 }
 
 /**
- * Retries all failed jobs for a shop, optionally filtered by specific jobIds.
+ * Retries failed jobs for a shop under per-shop quota lock, capping retries strictly
+ * to remaining monthly credits and active plan format entitlements.
  * Automatically excludes jobs that have already reached maximum retry limit (3).
  */
 export async function retryFailedJobs(
   shopDomain: string,
-  jobIds?: string[]
-): Promise<{ success: boolean; retriedCount: number; error?: string }> {
+  jobIds?: string[],
+  dbClient?: PrismaBillingClient
+): Promise<{
+  success: boolean;
+  retriedCount: number;
+  skippedDueToQuota?: number;
+  code?: string;
+  error?: string;
+}> {
   try {
-    const shop = await prisma.shop.findUnique({
-      where: { shopifyDomain: shopDomain },
-    });
+    return await withShopQuotaLock(
+      shopDomain,
+      async (tx) => {
+      const shop = await tx.shop.findUnique({
+        where: { shopifyDomain: shopDomain },
+      });
 
-    if (!shop) {
-      return { success: false, retriedCount: 0, error: "Shop not found." };
-    }
+      if (!shop) {
+        return { success: false, retriedCount: 0, error: "Shop not found." };
+      }
 
-    const failedJobs = await prisma.optimizationJob.findMany({
-      where: {
-        shopId: shop.id,
-        status: "FAILED",
-        retryCount: { lt: 3 },
-        ...(jobIds && jobIds.length > 0 ? { id: { in: jobIds } } : {}),
-      },
-    });
+      const failedJobs = await tx.optimizationJob.findMany({
+        where: {
+          shopId: shop.id,
+          status: "FAILED",
+          retryCount: { lt: 3 },
+          ...(jobIds && jobIds.length > 0 ? { id: { in: jobIds } } : {}),
+        },
+        orderBy: { createdAt: "asc" },
+      });
 
-    if (failedJobs.length === 0) {
-      return { success: true, retriedCount: 0 };
-    }
+      if (failedJobs.length === 0) {
+        return { success: true, retriedCount: 0 };
+      }
 
-    const failedJobIds = failedJobs.map((j) => j.id);
-    const failedImageIds = failedJobs.map((j) => j.imageId);
+      const [usage, planConfig] = await Promise.all([
+        getMonthlyUsage(shopDomain, tx),
+        getActivePlanConfig(shopDomain, tx),
+      ]);
 
-    await prisma.$transaction([
-      prisma.optimizationJob.updateMany({
-        where: { id: { in: failedJobIds } },
+      if (usage.remaining <= 0) {
+        return {
+          success: false,
+          retriedCount: 0,
+          skippedDueToQuota: failedJobs.length,
+          code: "USAGE_LIMIT_EXCEEDED",
+          error: `Monthly optimization limit reached (${usage.used} of ${usage.limit} images used). Please upgrade your plan before retrying.`,
+        };
+      }
+
+      const eligibleJobs = failedJobs.filter((j) => {
+        const fmt = (j.targetFormat || "webp").toLowerCase().trim() as (typeof planConfig.allowedFormats)[number];
+        return planConfig.allowedFormats.includes(fmt);
+      });
+
+      const cappedJobs = eligibleJobs.slice(0, usage.remaining);
+      const skippedDueToQuota = eligibleJobs.length - cappedJobs.length;
+
+      if (cappedJobs.length === 0) {
+        return {
+          success: false,
+          retriedCount: 0,
+          code: "PLAN_UPGRADE_REQUIRED",
+          error: `Failed jobs require a higher plan (${planConfig.name} plan does not permit the queued format).`,
+        };
+      }
+
+      const retryJobIds = cappedJobs.map((j) => j.id);
+      const retryImageIds = cappedJobs.map((j) => j.imageId);
+
+      await tx.optimizationJob.updateMany({
+        where: { id: { in: retryJobIds } },
         data: {
           status: "PENDING",
           errorMessage: null,
           retryCount: { increment: 1 },
         },
-      }),
-      prisma.image.updateMany({
-        where: { id: { in: failedImageIds } },
+      });
+
+      await tx.image.updateMany({
+        where: { id: { in: retryImageIds } },
         data: {
           status: "PENDING",
           lastError: null,
         },
-      }),
-    ]);
+      });
 
-    triggerOptimizationQueue(shopDomain);
-    return { success: true, retriedCount: failedJobs.length };
+      return {
+        success: true,
+        retriedCount: cappedJobs.length,
+        ...(skippedDueToQuota > 0 ? { skippedDueToQuota } : {}),
+      };
+    },
+    dbClient
+    );
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : "Failed to retry failed jobs.";
     return { success: false, retriedCount: 0, error };
@@ -734,8 +529,6 @@ export async function cancelOptimizationJob(jobId: string, shopDomain: string): 
         errorMessage: "Job cancelled by merchant.",
       },
     });
-
-    activeJobIds.delete(jobId);
 
     return { success: true };
   } catch (err: unknown) {
@@ -774,12 +567,6 @@ export async function cancelPendingJobs(
         errorMessage: "Bulk job cancelled by merchant.",
       },
     });
-
-    if (jobIds && jobIds.length > 0) {
-      for (const id of jobIds) {
-        activeJobIds.delete(id);
-      }
-    }
 
     return { success: true, cancelledCount: updateResult.count };
   } catch (err: unknown) {

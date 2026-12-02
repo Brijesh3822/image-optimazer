@@ -1,9 +1,11 @@
 import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { handleProductWebhook } from "../services/productWebhook.server";
+import { extractWebhookDeliveryId } from "../utils/webhookIdempotency.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   console.log("[AUTO-OPTIMIZE] Webhook route reached");
+  const webhookId = extractWebhookDeliveryId(request);
 
   let authContext;
   try {
@@ -25,6 +27,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       payload,
       admin,
       session,
+      webhookId,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal error";

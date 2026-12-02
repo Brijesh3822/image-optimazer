@@ -99,14 +99,18 @@ export interface AnalyticsResponse {
 export function calculateDateBounds(
   preset: DateRangePreset = "30d",
   customFrom?: string,
-  customTo?: string
+  customTo?: string,
+  now: Date = new Date()
 ): { startDate: Date | null; endDate: Date; activePreset: DateRangePreset } {
-  const now = new Date();
   const endDate = new Date(now);
 
   if (preset === "custom" && customFrom) {
     const fromStr = customFrom.includes("T") ? customFrom : `${customFrom}T00:00:00.000Z`;
-    const toStr = customTo ? (customTo.includes("T") ? customTo : `${customTo}T23:59:59.999Z`) : new Date().toISOString();
+    const toStr = customTo
+      ? customTo.includes("T")
+        ? customTo
+        : `${customTo}T23:59:59.999Z`
+      : endDate.toISOString();
 
     const parsedStart = new Date(fromStr);
     const parsedEnd = new Date(toStr);
@@ -121,20 +125,19 @@ export function calculateDateBounds(
   }
 
   if (preset === "today") {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
+    const start = new Date(endDate);
+    start.setUTCHours(0, 0, 0, 0);
     return { startDate: start, endDate, activePreset: "today" };
   }
 
   if (preset === "7d") {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 6);
-    start.setHours(0, 0, 0, 0);
+    const start = new Date(endDate.getTime() - 6 * 24 * 60 * 60 * 1000);
+    start.setUTCHours(0, 0, 0, 0);
     return { startDate: start, endDate, activePreset: "7d" };
   }
 
   if (preset === "month") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    const start = new Date(Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), 1, 0, 0, 0, 0));
     return { startDate: start, endDate, activePreset: "month" };
   }
 
@@ -143,16 +146,15 @@ export function calculateDateBounds(
   }
 
   // Default: 30d
-  const start = new Date(now);
-  start.setDate(start.getDate() - 29);
-  start.setHours(0, 0, 0, 0);
+  const start = new Date(endDate.getTime() - 29 * 24 * 60 * 60 * 1000);
+  start.setUTCHours(0, 0, 0, 0);
   return { startDate: start, endDate, activePreset: "30d" };
 }
 
 /**
- * Generates discrete time buckets for activity and storage savings charts.
+ * Generates discrete UTC time buckets for activity and storage savings charts.
  */
-function generateChartBuckets(
+export function generateChartBuckets(
   startDate: Date | null,
   endDate: Date,
   preset: DateRangePreset
@@ -160,15 +162,15 @@ function generateChartBuckets(
   const buckets: Array<{ key: string; label: string; start: Date; end: Date }> = [];
 
   if (preset === "today") {
-    // 6 4-hour buckets covering today
+    // 6 4-hour UTC buckets covering today
     const baseDate = new Date(startDate || new Date());
-    baseDate.setHours(0, 0, 0, 0);
+    baseDate.setUTCHours(0, 0, 0, 0);
 
     for (let h = 0; h < 24; h += 4) {
       const bStart = new Date(baseDate);
-      bStart.setHours(h, 0, 0, 0);
+      bStart.setUTCHours(h, 0, 0, 0);
       const bEnd = new Date(baseDate);
-      bEnd.setHours(h + 3, 59, 59, 999);
+      bEnd.setUTCHours(h + 3, 59, 59, 999);
 
       const hourStr = `${h.toString().padStart(2, "0")}:00`;
       buckets.push({
@@ -182,28 +184,31 @@ function generateChartBuckets(
   }
 
   if (!startDate) {
-    // For "all", generate buckets for the past 12 months or active days
+    // For "all", generate buckets for the past 30 days in UTC
     const totalDays = 30;
-    const start = new Date(endDate);
-    start.setDate(start.getDate() - (totalDays - 1));
-    start.setHours(0, 0, 0, 0);
+    const start = new Date(endDate.getTime() - (totalDays - 1) * 24 * 60 * 60 * 1000);
+    start.setUTCHours(0, 0, 0, 0);
     startDate = start;
   }
 
-  // Daily buckets from startDate to endDate
+  // Daily UTC buckets from startDate to endDate
   const current = new Date(startDate);
-  current.setHours(0, 0, 0, 0);
+  current.setUTCHours(0, 0, 0, 0);
   const endLimit = new Date(endDate);
-  endLimit.setHours(23, 59, 59, 999);
+  endLimit.setUTCHours(23, 59, 59, 999);
 
   while (current <= endLimit) {
     const bStart = new Date(current);
-    bStart.setHours(0, 0, 0, 0);
+    bStart.setUTCHours(0, 0, 0, 0);
     const bEnd = new Date(current);
-    bEnd.setHours(23, 59, 59, 999);
+    bEnd.setUTCHours(23, 59, 59, 999);
 
     const dateKey = bStart.toISOString().slice(0, 10);
-    const label = bStart.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const label = bStart.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
 
     buckets.push({
       key: dateKey,
@@ -212,7 +217,7 @@ function generateChartBuckets(
       end: bEnd,
     });
 
-    current.setDate(current.getDate() + 1);
+    current.setUTCDate(current.getUTCDate() + 1);
   }
 
   return buckets;

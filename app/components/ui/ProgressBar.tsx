@@ -36,7 +36,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
         return "#ef4444";
       case "primary":
       default:
-        return "#047857";
+        return "#4f46e5";
     }
   };
 

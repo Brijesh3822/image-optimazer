@@ -3,6 +3,7 @@ import { authenticate } from "../shopify.server";
 import { getAnalyticsData, type DateRangePreset } from "../services/analytics.server";
 import { checkRateLimit, createRateLimitResponse } from "../services/rateLimiter.server";
 import { sanitizeErrorMessage } from "../utils/security.server";
+import { secureJsonResponse } from "../utils/securityHeaders.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   let session: { shop: string };
@@ -12,7 +13,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   } catch (authError: unknown) {
     const message = authError instanceof Error ? authError.message : "Auth error";
     console.error("[AnalyticsAPI] Authentication failed:", message);
-    return Response.json(
+    return secureJsonResponse(
       {
         success: false,
         code: "SHOPIFY_AUTH_ERROR",
@@ -61,16 +62,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       to: safeTo,
     });
 
-    return Response.json(analytics, { status: 200 });
+    return secureJsonResponse(analytics, { status: 200 }, session.shop);
   } catch (error: unknown) {
     const rawMessage = error instanceof Error ? error.message : "Internal error";
     console.error(`[AnalyticsAPI] Error generating analytics for ${session?.shop}:`, rawMessage);
-    return Response.json(
+    return secureJsonResponse(
       {
         success: false,
         error: sanitizeErrorMessage(rawMessage, "Failed to load optimization analytics."),
       },
-      { status: 500 }
+      { status: 500 },
+      session.shop
     );
   }
 };

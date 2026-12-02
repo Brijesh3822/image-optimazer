@@ -209,7 +209,21 @@ button, input, select, textarea {
   animation: shimmer 1.5s infinite;
 }
 
-/* Card Container Base */
+/* App Layout Container & Interactive Card Utilities */
+.app-container {
+  width: 92%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 22px 0 48px;
+}
+
+@media (max-width: 768px) {
+  .app-container {
+    width: 100%;
+    padding: 14px 14px 40px;
+  }
+}
+
 .s-card {
   background: #ffffff;
   border: 1px solid var(--slate-200);
@@ -221,6 +235,46 @@ button, input, select, textarea {
 .s-card:hover {
   box-shadow: var(--shadow-sm);
   border-color: var(--slate-300);
+}
+
+.s-card-interactive {
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  transition: box-shadow var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+  cursor: pointer;
+}
+
+.s-card-interactive:hover {
+  border-color: var(--primary-500);
+  box-shadow: 0 6px 16px -4px rgba(79, 70, 229, 0.14);
+  transform: translateY(-1px);
+}
+
+/* Transparent-friendly checkerboard surface for image comparison previews */
+.s-checkerboard {
+  background-color: #f8fafc;
+  background-image:
+    linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Visually hidden helper for screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* Button Base */

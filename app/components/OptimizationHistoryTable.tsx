@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from "react";
 import { formatBytes, formatDate } from "../utils/formatters";
 import { OptimizationDetailsModal } from "./OptimizationDetailsModal";
-import { Search, RotateCcw, Eye, ChevronLeft, ChevronRight, History, X } from "./ui/Icons";
+import { Search, RotateCcw, Eye, History, X } from "./ui/Icons";
 import { StatusBadge } from "./ui/StatusBadge";
 import { Button } from "./ui/Button";
+import { Pagination } from "./ui/Pagination";
+import { EmptyState } from "./ui/EmptyState";
 
 export interface HistoryRecord {
   id: string;
@@ -50,7 +52,13 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
     const optimized = history.filter((h) => h.status === "COMPLETED").length;
     const failed = history.filter((h) => h.status === "FAILED").length;
     const skipped = history.filter(
-      (h) => h.status === "RESTORED" || (h.errorMessage && h.errorMessage.includes("larger"))
+      (h) =>
+        h.status === "SKIPPED" ||
+        h.status === "RESTORED" ||
+        Boolean(
+          h.errorMessage &&
+            (h.errorMessage.includes("larger") || h.errorMessage.toLowerCase().includes("skipped"))
+        )
     ).length;
     return { total, optimized, failed, skipped };
   }, [history]);
@@ -58,7 +66,13 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
   // Filter & Search
   const filteredHistory = useMemo(() => {
     return history.filter((item) => {
-      const isSkipped = item.status === "RESTORED" || (item.errorMessage && item.errorMessage.includes("larger"));
+      const isSkipped =
+        item.status === "SKIPPED" ||
+        item.status === "RESTORED" ||
+        Boolean(
+          item.errorMessage &&
+            (item.errorMessage.includes("larger") || item.errorMessage.toLowerCase().includes("skipped"))
+        );
 
       // 1. Status Filter
       if (statusFilter === "COMPLETED" && item.status !== "COMPLETED") return false;
@@ -258,61 +272,60 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
 
       {/* History Table */}
       {filteredHistory.length === 0 ? (
-        <div
-          style={{
-            border: "1px dashed #cbd5e1",
-            borderRadius: "14px",
-            padding: "40px 20px",
-            textAlign: "center",
-            color: "#64748b",
-            fontSize: "13px",
-            background: "#f8fafc",
-          }}
-        >
-          {history.length === 0
-            ? "No optimization history yet. Compress images to view history logs."
-            : statusFilter === "FAILED"
-            ? "No failed optimizations found."
-            : statusFilter === "SKIPPED"
-            ? "No skipped optimizations found."
-            : `No records match "${searchTerm}".`}
-        </div>
+        <EmptyState
+          icon={<History size={24} />}
+          title={
+            history.length === 0
+              ? "No optimization history yet"
+              : statusFilter === "FAILED"
+                ? "No failed optimizations"
+                : statusFilter === "SKIPPED"
+                  ? "No skipped optimizations"
+                  : "No matching history records"
+          }
+          description={
+            history.length === 0
+              ? "Optimize images from the Files tab to view detailed audit logs and savings here."
+              : searchTerm
+                ? `No records matched "${searchTerm}". Clear search or change status filters.`
+                : "No records matched this status filter."
+          }
+          actionText={history.length > 0 && (searchTerm || statusFilter !== "ALL") ? "Reset Filters" : undefined}
+          onAction={
+            history.length > 0 && (searchTerm || statusFilter !== "ALL")
+              ? () => {
+                  setSearchTerm("");
+                  setStatusFilter("ALL");
+                  setCurrentPage(1);
+                }
+              : undefined
+          }
+        />
       ) : (
-        <div style={{ overflowX: "auto", borderRadius: "10px", border: "1px solid #f1f5f9" }}>
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              textAlign: "left",
-              fontSize: "13px",
-            }}
-          >
+        <div className="s-table-container">
+          <table className="s-table">
             <thead>
-              <tr
-                style={{
-                  background: "#f8fafc",
-                  borderBottom: "1px solid #e2e8f0",
-                  color: "#64748b",
-                  textTransform: "uppercase",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  letterSpacing: "0.05em",
-                }}
-              >
-                <th style={{ padding: "12px 14px" }}>File</th>
-                <th style={{ padding: "12px 14px" }}>Status</th>
-                <th style={{ padding: "12px 14px" }}>Original</th>
-                <th style={{ padding: "12px 14px" }}>Optimized</th>
-                <th style={{ padding: "12px 14px" }}>Saved</th>
-                <th style={{ padding: "12px 14px" }}>Format</th>
-                <th style={{ padding: "12px 14px" }}>Date</th>
-                <th style={{ padding: "12px 14px", textAlign: "right" }}>Actions</th>
+              <tr>
+                <th>File</th>
+                <th>Status</th>
+                <th>Original</th>
+                <th>Optimized</th>
+                <th>Saved</th>
+                <th>Format</th>
+                <th>Date</th>
+                <th style={{ textAlign: "right" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {paginatedItems.map((item) => {
                 const isSuccess = item.status === "COMPLETED";
-                const isSkipped = item.status === "RESTORED" || (item.errorMessage && item.errorMessage.includes("larger"));
+                const isSkipped =
+                  item.status === "SKIPPED" ||
+                  item.status === "RESTORED" ||
+                  Boolean(
+                    item.errorMessage &&
+                      (item.errorMessage.includes("larger") || item.errorMessage.toLowerCase().includes("skipped"))
+                  );
                 const displayStatus = isSuccess ? "COMPLETED" : isSkipped ? "WARNING" : "FAILED";
                 const dateStr = formatDate(item.updatedAt || item.createdAt);
 
@@ -476,69 +489,13 @@ export const OptimizationHistoryTable: React.FC<OptimizationHistoryTableProps> =
       )}
 
       {/* Pagination Controls */}
-      {totalPages > 1 && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: "16px",
-            paddingTop: "14px",
-            borderTop: "1px solid #f1f5f9",
-            flexWrap: "wrap",
-            gap: "10px",
-          }}
-        >
-          <div style={{ fontSize: "12px", color: "#64748b" }}>
-            Showing {startIndex + 1} to {Math.min(startIndex + ITEMS_PER_PAGE, filteredHistory.length)} of{" "}
-            {filteredHistory.length} items
-          </div>
-
-          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ChevronLeft size={13} />}
-              disabled={validCurrentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            >
-              Previous
-            </Button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-              <button
-                key={pageNum}
-                type="button"
-                onClick={() => setCurrentPage(pageNum)}
-                style={{
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "8px",
-                  border: "none",
-                  background: pageNum === validCurrentPage ? "#4f46e5" : "#f1f5f9",
-                  color: pageNum === validCurrentPage ? "#ffffff" : "#475569",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  transition: "all 0.15s ease",
-                }}
-              >
-                {pageNum}
-              </button>
-            ))}
-
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={validCurrentPage === totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            >
-              <span>Next</span>
-              <ChevronRight size={13} />
-            </Button>
-          </div>
-        </div>
-      )}
+      <Pagination
+        currentPage={validCurrentPage}
+        totalItems={filteredHistory.length}
+        itemsPerPage={ITEMS_PER_PAGE}
+        onPageChange={setCurrentPage}
+        itemLabel="records"
+      />
 
       {/* Optimization Details Modal */}
       <OptimizationDetailsModal
