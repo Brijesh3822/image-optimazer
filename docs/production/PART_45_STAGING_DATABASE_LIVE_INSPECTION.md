@@ -1,6 +1,6 @@
-# Part 45B — Staging Database Live Read-Only Inspection Report
+# Staging Database Live Read-Only Inspection Report (Part 46D Safeguards)
 
-**Inspected At (UTC):** `2026-12-02T06:30:59.304Z`
+**Inspected At (UTC):** `2026-12-02T08:54:17.429Z`
 **Status:** **`PASS — READ-ONLY STAGING INSPECTION COMPLETE`**
 **Classified Scenario:** **Scenario 3 — Partially migrated or drifted schema**
 
@@ -15,7 +15,7 @@
 | Active Database (`current_database()`) | `neondb` |
 | Database Role (`current_user`) | `neondb_owner` |
 | Schema (`current_schema()`) | `public` |
-| Session `transaction_read_only` | `off` |
+| Transaction `transaction_read_only` | `on` (`rolled_back=true`) |
 | PostgreSQL Version | PostgreSQL 18.7 (3190d2f) on aarch64-unknown-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit |
 | Application Tables Present (`public`) | 10 (Image, ImageAltTextHistory, ImageOptimization, OptimizationJob, OptimizationSettings, Product, Session, Shop, ShopSettings, Subscription) |
 | `_prisma_migrations` Table Exists | Yes (2 row(s)) |
@@ -323,7 +323,7 @@
 
 ## 10. Safety Attestation
 
-- Connected exclusively via `STAGING_DIRECT_URL` after host (`ep-shy-leaf-axbe5lhf`) and database (`neondb`) validation.
+- Connected exclusively via `STAGING_DIRECT_URL` after host (`ep-shy-leaf-axbe5lhf.c-4.us-east-2.aws.neon.tech`) and database (`neondb`) validation.
 - `.env`, `DATABASE_URL`, `DIRECT_URL`, and baseline `ep-super-term-axa4tszu` were never accessed or used.
-- Executed strictly `SELECT`-only inspection queries; zero database writes, migrations, or schema modifications occurred.
+- Executed strictly `SELECT`-only inspection queries inside an explicit `SET TRANSACTION READ ONLY` transaction (verified `transaction_read_only='on'`) and rolled back cleanly on exit; zero database writes, migrations, or schema modifications occurred.
 - No passwords, usernames, or connection strings are recorded in console output or this file.
